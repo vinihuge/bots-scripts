@@ -184,6 +184,14 @@ def fabrica(cfg, wsku, po_restante, mo_restante):
             break
     # mapa sku -> sku_id para enriquecer produzir_hoje sem segunda chamada à API
     wsku_id_por_sku = {r['sku']: r.get('sku_id', '') for r in wsku if r.get('sku')}
+    # Normaliza mo_restante (keyed por default_code Odoo) para chave canônica (tam, fin, cor)
+    # para que SKUs como STEP-30X30X10-TEXTURIZADO-PRETO-KIT-1 (Odoo) descontem
+    # STEP-30X30X10-TEXTURIZADO-PRETO (WTW) corretamente.
+    mo_rest_por_chave: dict = {}
+    for odoo_sku, qty in mo_restante.items():
+        kk = chave_sku(odoo_sku, cfg)
+        if kk:
+            mo_rest_por_chave[kk] = mo_rest_por_chave.get(kk, 0.0) + float(qty)
     fab = {}
     for r in wsku:
         k = chave_sku(r.get('sku'), cfg)
@@ -192,7 +200,7 @@ def fabrica(cfg, wsku, po_restante, mo_restante):
         s = r['sku']
         d = (r.get(f'sales{J}Days') or 0) / J
         po = float(po_restante.get(s, 0) + po_restante.get(k, 0))
-        mo = float(mo_restante.get(s, 0))
+        mo = float(mo_rest_por_chave.get(k, 0))
         avail = float(r.get(EST) or 0)
         liq = avail + po + mo
         cob = liq / d if d else 999.0
