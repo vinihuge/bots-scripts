@@ -54,7 +54,7 @@
 ---
 
 ## 5 — Necessidade de compra de matéria-prima (20 d em casa)
-**Status:** 🔄 EM ANDAMENTO
+**Status:** ✅ CONCLUÍDO 2026-12-11
 
 **Critério de pronto:**
 - Explode BOM das OPs abertas + previsão 20 d de consumo
