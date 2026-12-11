@@ -42,7 +42,7 @@
 ---
 
 ## 4 — Envios Full (35–45 d) com ASIN/anúncio
-**Status:** 🔄 EM ANDAMENTO
+**Status:** ✅ CONCLUÍDO 2026-12-11
 
 **Critério de pronto:**
 - Para cada marketplace/conta: calcula delta até 40 d de cobertura
@@ -54,7 +54,7 @@
 ---
 
 ## 5 — Necessidade de compra de matéria-prima (20 d em casa)
-**Status:** ⏳ AGUARDANDO item 3
+**Status:** 🔄 EM ANDAMENTO
 
 **Critério de pronto:**
 - Explode BOM das OPs abertas + previsão 20 d de consumo
