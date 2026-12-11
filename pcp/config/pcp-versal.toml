@@ -1,0 +1,201 @@
+# PCP Versal (Versal Borracha e Polímeros) · regras do motor determinístico.
+# Mudança de regra = mudar este arquivo (e versionar com git), não o código.
+# Datas no formato AAAA-MM-DD. Dias = dias corridos, salvo indicação.
+
+[meta]
+versao = "2026-12-09.1"
+empresa = "Versal Borracha e Polímeros"
+# Os dados de uma run (snapshots, coleta combinada, data da coleta) ficam no manifest da pasta de entrada, não aqui.
+
+[produto]
+# Produtos de fábrica = SKUs do UpSeller (My Warehouse) que contêm "STEP" e não contêm "DEFEITO".
+sku_contem = "STEP"
+sku_exclui = ["DEFEITO"]
+tamanhos = ["30X30", "40X30", "60X28"]
+cores = ["AMARELO", "AZUL", "CINZA", "LILAS", "LILÁS", "PINK", "PRETO", "ROSA", "VERDE", "VERMELHO"]
+cor_nome = { LILAS = "lilás", "LILÁS" = "lilás" }   # demais: minúsculas
+caixa_steps = 6            # 1 caixa = 6 steps; kits em múltiplos de mmc(6, kit)
+
+[fabrica]
+estoque_campo = "available"        # disponível = em mãos − alocado
+venda_janela_dias = 30             # venda/dia = salesNDays / N
+min_dias = 20                      # pulmão (nunca furar)
+max_dias = 30
+ideal_dias = 20
+ideal_dias_por_cor = { preto = 25, azul = 25 }
+buffer_fila_dias = 7               # fila = (ideal + buffer) × venda/dia + envios − disp. líquido
+critico_cob_dias = 15              # crítico = cob < 15 d e venda ≥ 5/d → lote cheio
+critico_venda_min_dia = 5
+
+[producao]
+lote_multiplo = 10                 # lotes em dezenas para cima
+fatia_max_dia = 40                 # baixa prioridade: até 40/dia ...
+max_dias_fatia = 4                 # ... espalhado em no máx. 4 dias
+cor_max_frac_dia = 0.60            # nenhuma cor passa de 60% de um dia
+dia_final_min_frac = 0.5           # dia final abaixo disso e com 1 cor puxa fatia de outro dia
+p5_bloco_max = 60                  # produção extra (P5) em blocos de até 60
+p5_dias_finais = 4                 # P5 entra nos N últimos dias úteis até a véspera da coleta
+inicio = "proximo_dia_util"        # 1º dia de produção = próximo dia útil após o snapshot da fábrica
+# legado v1–v4 (repartição inicial dos envios em parcelas; só afeta a separação P2/P3/P4 da fila)
+parcela_steps = 30
+parcelas_max = 3
+
+[calendario]
+dias_uteis = ["seg", "ter", "qua", "qui", "sex"]
+feriados = ["2026-12-25", "2027-01-01"]
+# Capacidade de referência (steps/dia). Vale a última faixa com "desde" <= dia. (Regra 3: hoje 650, depois 600.)
+capacidade = [
+  { desde = "2026-12-07", steps_dia = 650 },
+  { desde = "2026-12-14", steps_dia = 600 },
+]
+# Exceções por dia (ex.: meio expediente): capacidade_dia = { "2026-12-24" = 300 }
+capacidade_dia = {}
+
+[fba]
+contas = ["Versal", "Hamburgo"]
+min_dias = 60
+ideal_dias = 90
+max_dias = 100
+critico_dias = 45                  # Regra 2: crítico < 45 d ...
+alvo_critico_dias = 60             # ... repõe até 60 d na coleta
+faixas_legado = ["crítico (<45)", "45–60"]
+kits_bloqueados = [2]              # Regra 6: NUNCA KIT-2 em nenhuma loja Amazon FBA (bloqueio duro)
+zerado_candidato_grupos = ["1"]    # zerado com histórico e sem sucessor entra como candidato
+excesso_qtds = [12, 6]             # envio por excesso da fábrica: 12, senão 6
+coluna_asin_obrigatoria = true     # Regra 8: toda tabela de envio FBA tem ASIN
+
+[shopee_full]
+conta = "Versal"
+loja = "Versal Borracha e Polímeros"
+fator_vendedor = 1.5               # Regra 1: base = max(1,5 × vendas vendedor; Full + vendedor), em steps
+incluir_full_zerado = true         # anúncio com Full zerado entra (grupo "repor")
+corte_steps_30d = 6                # < 6 steps em 30 d = sem venda relevante
+kit_grande_min = 4                 # kits ≥ 4 fora desta onda
+min_dias = 30
+ideal_dias = 45
+max_dias = 45
+critico_dias = 30
+alvo_critico_dias = 30
+teto_por_anuncio = 0               # 0 = sem teto (v8)
+teto_excecao_cob_dias = 15
+excesso_qtds = [12, 6]
+
+[ml_full]
+lojas = { HAMBURGOSTORE = "Hamburgo", VERSALBORRACHAEPOLIMEROS = "Versal" }
+ordem_contas = ["Hamburgo", "Versal"]
+min_dias = 30
+ideal_dias = 45
+max_dias = 45
+critico_dias = 30
+alvo_critico_dias = 30
+excesso_qtds = [12, 6]
+
+[envio]
+# ordem de atendimento da folga da fábrica (Amazon > Shopee > ML)
+ordem = ["fba:critico", "shp:critico", "fba:excesso", "shp:excesso", "ml:critico", "ml:excesso"]
+producao_ate = "vespera"           # Regra 2: conta a produção até a véspera da coleta
+producao_extra_para_criticos = true  # falta para crítico vira P5 (mesmo com a fábrica abaixo do pulmão)
+pronto_em_horizonte_dias = 60
+
+[saida_manual]
+status_baixa = ["Saiu do Estoque"]   # só OUTs nesse status contam como baixa ([] = todas). Status da API online: conferir na 1ª run
+obrigatoria = true                 # Regra 4: sem leitura da Saída Manual a run sai PROVISÓRIA
+baixa_regra = "out_unica_qtd_maior_igual"   # uma OUT depois da separação com o SKU e qtd >= separada = baixada
+max_defasagem_min = 120            # leitura da Saída Manual até 2 h do snapshot do UpSeller
+
+[snapshots]
+max_defasagem_min = 90             # Regra 5: UpSeller e WTW no mesmo horário
+defasagem_torna_provisoria = true
+
+[capital]
+# Regra 5: capital pela planilha Precificacao_Versal (aba Base Produtos, KIT 1, custo produto sem embalagem).
+fonte = "planilha"                 # "planilha" | "custo_step" (legado v6–v9, ponto médio da faixa)
+planilha_id = "1Dj2r0Y2WlikuM3s05N4xKpwBnHVc-4P0c5uNXl8OeaI"
+planilha_aba = "Base Produtos"
+planilha_csv = "config/precificacao_base_produtos.csv"   # cópia local versionada
+campo = "CUSTO_PRODUTO"
+# legado: faixa "total com fixo" do custo-step (Precificador dez/2026), usada se fonte = "custo_step"
+# e como reserva quando a planilha não tem o produto (marcado no rodapé)
+custo_step = { "60x28 texturizado" = [19.43, 21.18], "60x28 liso" = [20.09, 21.84], "40x30 texturizado" = [15.59, 17.34], "40x30 liso" = [16.04, 17.79], "30x30 texturizado" = [13.40, 15.15], "30x30 liso" = [13.73, 15.48] }
+
+[tapete]
+sku_prefixo = "TAPETE-BOX-BANHEIRO-"
+catalogo = "Tapete Banheiro"
+meta_dias = 7                      # Regra 7: alvo 7 dias
+venda_base_dias = 30               # compra pela média de 30 d
+venda_info_dias = 7                # 7 d só informativa
+vai_para_full = false              # nunca vai para Full
+pedido_colunas = ["SKU", "Quantidade (placas)"]   # pedido de compra só com SKU e quantidade
+capital_sku_planilha = "TAPETE BOX BANHEIRO KIT 1"
+
+[saida]
+pdf = true
+chrome = ""                        # vazio = procurar (PCP_CHROME, google-chrome, chromium, Chrome.app no macOS)
+
+[online.upseller]
+# SOMENTE LEITURA. Sessão: env PCP_UPSELLER_COOKIE + PCP_UPSELLER_DEVICEID, ou PCP_UPSELLER_SESSION_FILE (JSON). Expirada -> exit 10.
+base_url = "https://app.upseller.com"
+warehouse_id = "14820592219175764"  # My Warehouse
+sku_list_path = "/api/warehouse-sku/list"
+stock_status_list = []              # [] = chave omitida = todos os SKUs (verificado 09/12: enviar [] vazio dá code=-1; [2] = só estoque baixo)
+saida_manual_path = "/api/warehouse-inout-list/out-list"
+saida_manual_desde_dias = 10
+# Corpo da lista de saídas (NÃO VERIFICADO): placeholders {pagina} {tamanho} {desde} {ate} {warehouse_id}
+saida_manual_body = { pageNum = "{pagina}", pageSize = "{tamanho}", status = 1 }   # verificado 09/12: sem "status" a lista vem vazia; status=1 = aba "Saiu do Estoque" (241 OUTs)
+saida_manual_status_nomes = { "1" = "Saiu do Estoque" }
+page_size = 100
+max_paginas = 200
+pausa_s = 0.3
+timeout_s = 30
+
+[online.wtw]
+# WeTrackWise query/run por marketplace (token Cognito). Bases NÃO VERIFICADAS daqui (rede do box); override por env
+# PCP_WTW_AMAZON_BASE / PCP_WTW_SHOPEE_BASE / PCP_WTW_MERCADOLIBRE_BASE.
+amazon_base = "https://2f92ot0xdc.execute-api.us-east-1.amazonaws.com"
+shopee_base = "https://8r39uf0op2.execute-api.us-east-1.amazonaws.com/prod"
+mercadolibre_base = "https://57jodlgry7.execute-api.us-east-1.amazonaws.com/prod"
+cognito_user_pool_id = "us-east-1_HdGykND3k"   # pool de produção (público, está no Pulumi)
+cognito_client_id = "1t0ckmb7lhdjh990ignaca90od"                          # client id do app web (público); ou env PCP_WTW_CLIENT_ID
+queries = "config/wtw_queries.toml"
+catalogo_fba = "config/anuncios_fba.csv"        # campos fixos dos anúncios FBA (ASIN, FNSKU, produto, kit, SKU UpSeller)
+limite_linhas = 100000
+timeout_s = 60
+# Janelas (dias, relativas ao dia do snapshot WTW), calibradas para reproduzir o levantamento de 07/12:
+janela_fba_ate_dia = 0          # FBA: venda 30 d = [D-29, D] (BRT)  -> 137/138 anúncios idênticos ao CSV de 07/12
+janela_vendas_ate_dia = -1      # Shopee/ML detalhe: [D-30, D-1] (BRT) -> 5.305/5.305 linhas idênticas
+ml_q30_horas = 720              # ML q30: rolante 30×24 h antes do snapshot (idêntico ao wtw_ml de 07/12)
+ml_q30_inclui_cancelados = true # como no levantamento de referência
+shopee_status_anuncio = ["NORMAL"]
+
+# connection_id por loja (formato da WTW, ex. "amazon#<sellerId>-BR"). Pode vir do env indicado.
+[[online.wtw.lojas]]
+plataforma = "amazon"
+conta = "Versal"
+connection_id = ""
+connection_id_env = "PCP_WTW_CONN_AMAZON_VERSAL"
+
+[[online.wtw.lojas]]
+plataforma = "amazon"
+conta = "Hamburgo"
+connection_id = ""
+connection_id_env = "PCP_WTW_CONN_AMAZON_HAMBURGO"
+
+[[online.wtw.lojas]]
+plataforma = "shopee"
+conta = "Versal"
+connection_id = ""
+connection_id_env = "PCP_WTW_CONN_SHOPEE_VERSAL"
+
+[[online.wtw.lojas]]
+plataforma = "mercadolibre"
+conta = "Versal"
+loja = "VERSALBORRACHAEPOLIMEROS"
+connection_id = ""
+connection_id_env = "PCP_WTW_CONN_ML_VERSAL"
+
+[[online.wtw.lojas]]
+plataforma = "mercadolibre"
+conta = "Hamburgo"
+loja = "HAMBURGOSTORE"
+connection_id = ""
+connection_id_env = "PCP_WTW_CONN_ML_HAMBURGO"

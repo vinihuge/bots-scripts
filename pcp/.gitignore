@@ -1,0 +1,10 @@
+runs/
+__pycache__/
+*.pyc
+inputs/*-online/
+inputs/20??-??-??-????*/
+.env
+*.session.json
+.env.wtw
+
+tests/dados/

@@ -1,0 +1,67 @@
+# SQL das leituras WTW (POST /<marketplace>/query/run, escopo = connectionId da loja).
+# Tabelas sem prefixo de banco, como o frontend da WTW usa (o query service resolve o banco e o tenant).
+# Placeholders: {desde_utc} {ate_utc} ('AAAA-MM-DD HH:MM:SS', UTC). Colunas = contrato lido por pcp_engine/online/wtw.py.
+# NÃO VERIFICADO em produção ainda (montado a partir do schema e do fulfillmentQueries.ts); conferir na 1ª run online.
+versao = "2026-12-09"
+
+[amazon.estoque]
+sql = """
+SELECT seller_sku, asin, fn_sku, fulfillable_quantity,
+       inbound_working_quantity + inbound_shipped_quantity + inbound_receiving_quantity AS inbound_quantity,
+       reserved_quantity, total_quantity
+FROM fba_inventory
+"""
+
+[amazon.vendas]
+sql = """
+SELECT o.order_id AS order_id, toString(o.purchase_date) AS purchase_date, o.order_status AS order_status,
+       o.fulfillment_channel AS fulfillment_channel, oi.seller_sku AS seller_sku, oi.asin AS asin, oi.title AS title,
+       oi.quantity_ordered AS quantity_ordered
+FROM order_items AS oi
+INNER JOIN orders AS o ON o.order_id = oi.order_id
+WHERE o.purchase_date >= toDateTime('{desde_utc}') AND o.purchase_date < toDateTime('{ate_utc}')
+"""
+
+[shopee.estoque]
+# ClickHouse: o alias snapshot_date colidiria com a coluna dentro do argMax, então o agrupamento fica numa subconsulta.
+sql = """
+SELECT item_id, model_id, item_sku, model_sku, model_name, item_status, shopee_stock, seller_stock, reserved_stock,
+       toString(snap) AS snapshot_date
+FROM (
+  SELECT item_id, model_id,
+         argMax(item_sku, snapshot_date) AS item_sku, argMax(model_sku, snapshot_date) AS model_sku,
+         argMax(model_name, snapshot_date) AS model_name, argMax(item_status, snapshot_date) AS item_status,
+         argMax(shopee_stock, snapshot_date) AS shopee_stock, argMax(seller_stock, snapshot_date) AS seller_stock,
+         argMax(reserved_stock, snapshot_date) AS reserved_stock, max(snapshot_date) AS snap
+  FROM shopee_item_stock
+  GROUP BY item_id, model_id
+)
+"""
+
+[shopee.vendas]
+sql = """
+SELECT oi.order_sn AS order_sn, toString(oi.create_time) AS create_time, o.order_status AS order_status,
+       o.shipping_carrier AS shipping_carrier, oi.item_sku AS item_sku, oi.item_name AS item_name,
+       oi.model_id AS model_id, oi.model_name AS model_name, oi.quantity_purchased AS quantity_purchased
+FROM shopee_order_items AS oi
+INNER JOIN shopee_orders AS o ON o.order_sn = oi.order_sn
+WHERE oi.create_time >= toDateTime('{desde_utc}') AND oi.create_time < toDateTime('{ate_utc}')
+"""
+
+[mercadolibre.estoque_full]
+sql = """
+SELECT item_id, seller_sku, available_quantity, total_quantity
+FROM fulfillment_inventory
+"""
+
+[mercadolibre.vendas]
+sql = """
+SELECT toString(o.order_id) AS order_id, toString(o.date_created) AS date_created, o.status AS status,
+       oi.item_id AS item_id, oi.sku AS sku, oi.title AS title, oi.quantity AS quantity,
+       s.logistic_type AS logistic_type
+FROM order_items AS oi
+INNER JOIN orders AS o ON o.order_id = oi.order_id
+LEFT JOIN (SELECT order_id, argMax(logistic_type, ingested_at) AS logistic_type FROM shipments GROUP BY order_id) AS s
+       ON s.order_id = o.order_id
+WHERE o.date_created >= toDateTime('{desde_utc}') AND o.date_created < toDateTime('{ate_utc}')
+"""
