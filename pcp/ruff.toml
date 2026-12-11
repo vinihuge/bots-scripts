@@ -1,0 +1,16 @@
+target-version = "py39"
+line-length = 120
+src = [".", "pcp_engine", "tests"]
+
+[lint]
+select = ["E", "F", "I", "W"]
+
+[lint.per-file-ignores]
+"pcp_engine/online/upseller.py" = ["E501"]
+"analise_hoje.py" = ["E501", "F841"]
+"tests/test_dashboard_hoje.py" = ["E501"]
+"lancar_par.py" = ["E402"]
+"dashboard_hoje.py" = ["E402"]
+
+[format]
+quote-style = "single"

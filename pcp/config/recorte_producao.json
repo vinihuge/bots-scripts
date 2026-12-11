@@ -1,0 +1,25 @@
+{
+  "id": "2026-12-11",
+  "nota": "Recorte validado no Mini (Versal supplier 2734, My Warehouse). Idempotência por sku_id+qty.",
+  "supplier_id": "2734",
+  "warehouse_id": "14820592219175764",
+  "linhas": [
+    {
+      "sku_upseller": "STEP-40X30X10-LISO-PRETO-KIT-1",
+      "sku_id": "14820592228030893",
+      "odoo_product_id": 32,
+      "qty": 340
+    },
+    {
+      "sku_upseller": "STEP-30X30X10-TEXTURIZADO-PRETO",
+      "sku_odoo": "STEP-30X30X10-TEXTURIZADO-PRETO-KIT-1",
+      "odoo_product_id": 65,
+      "qty": 90
+    },
+    {
+      "sku_upseller": "STEP-60X28X10-TEXTURIZADO-PRETO-KIT-1",
+      "odoo_product_id": 23,
+      "qty": 220
+    }
+  ]
+}

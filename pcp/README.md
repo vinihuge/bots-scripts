@@ -78,6 +78,18 @@ horários e sha256 de cada entrada + versão do config e commit do motor.
 | 7 tapete: média 30 d, alvo 7 d, nunca Full, pedido só SKU+qtd | `[tapete]` |
 | 8 toda tabela de envio FBA tem ASIN | `[fba] coluna_asin_obrigatoria` (asserção no render) |
 
+## Análise / lançamento do dia (PCP hoje)
+
+```bash
+./analise-hoje.sh          # analise.json + dashboard.html em runs/hoje-*/
+python3 dashboard_hoje.py  # só HTML a partir da última analise.json
+python3 lancar_par.py      # dry-run: PO Upseller + OP Odoo (recorte em config/recorte_producao.json)
+python3 lancar_par.py --apply   # executa POST add-procure + mrp.production (sessão Upseller + Odoo no env)
+```
+
+Upseller escrita: `add_procure` / `cancel_procure` / `stop_procure` em `pcp_engine/online/upseller.py` (fornecedor Versal `2734`).
+Se `add-procure` responder `Data_error`, o stderr traz o JSON tentado (`supplierId`, `warehouseId`, `detailsVOList` com `skuId` + `procureQty`).
+
 ## Online: fontes e o que ainda não foi verificado em produção
 
 - **UpSeller (somente leitura)**: `POST /api/warehouse-sku/list` (My Warehouse, paginado) e `POST /api/warehouse-inout-list/out-list`

@@ -18,9 +18,9 @@ import xmlrpc.client
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from pcp_engine.config import load_toml, ROOT  # noqa: E402
+from pcp_engine.config import ROOT, load_toml  # noqa: E402
+from pcp_engine.dashboard_hoje import gravar_dashboard  # noqa: E402
 from pcp_engine.online import classificar as C  # noqa: E402
-from pcp_engine.online import coletar as col  # noqa: E402
 from pcp_engine.online import upseller as ups  # noqa: E402
 from pcp_engine.online import wtw as W  # noqa: E402
 
@@ -427,6 +427,11 @@ def main():
     with open(jpath, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
     log(f'gravado {jpath}')
+    try:
+        dpath = gravar_dashboard(jpath)
+        log(f'dashboard {dpath}')
+    except Exception as e:
+        log(f'aviso dashboard: {e}')
     log('--- produzir hoje ---')
     if not fab['produzir']:
         log('  (nada abaixo do pulmão/ideal, ou capacidade 0)')
