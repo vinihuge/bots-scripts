@@ -1,6 +1,6 @@
-"""UpSeller, SOMENTE LEITURA: lista de SKUs do armazém (My Warehouse) e Saída Manual.
+"""UpSeller, SOMENTE LEITURA: SKUs do armazém, POs (procure/list) e IN/OUT.
 
-Só faz POST de *listagem* (/api/warehouse-sku/list e a lista de saídas). Nenhum endpoint de escrita existe aqui.
+Só faz POST de *listagem*. Nenhum endpoint de escrita existe aqui.
 
 Sessão (nunca impressa nem gravada no bundle):
   PCP_UPSELLER_COOKIE + PCP_UPSELLER_DEVICEID   (cabeçalho Cookie inteiro e o deviceid do navegador logado)
@@ -123,6 +123,32 @@ class Upseller:
         rows = self._paginar(c['sku_list_path'], corpo, 'warehouse-sku/list')
         return [normalizar_sku(r) for r in rows]
 
+    def procure_list(self, status):
+        """POs. status: in_transit | partial_received | completed | canceled. Sem escrita."""
+        path = self.c.get('procure_list_path', '/api/procure/list')
+
+        def corpo(pag, tam):
+            return {'sortName': '0', 'sortValue': '1', 'pageNum': pag, 'pageSize': min(tam, 50),
+                    'status': status, 'timeType': '0'}
+        rows = self._paginar(path, corpo, f'procure/list:{status}')
+        return [normalizar_po(r) for r in rows]
+
+    def inout_in_list(self, status=1, max_pag=2):
+        """IN concluídos. Corta em max_pag (há milhares); não aborta."""
+        path = self.c.get('in_list_path', '/api/warehouse-inout-list/in-list')
+        tam = int(self.c.get('page_size', 100))
+        out, brutos = [], []
+        for pag in range(1, max_pag + 1):
+            j = self._post(path, {'pageNum': pag, 'pageSize': tam, 'status': status}, 'in-list')
+            brutos.append(j)
+            rows, _total = self._lista(j)
+            out.extend(rows)
+            if not rows or len(rows) < tam:
+                break
+            time.sleep(float(self.c.get('pausa_s', 0.3)))
+        self.brutos['in-list'] = brutos
+        return [normalizar_inout(r, 'in') for r in out]
+
     # ---------------- Saída Manual ----------------
     def saida_manual(self, hoje):
         c = self.c
@@ -191,6 +217,35 @@ def _quando(v):
         x = x / 1000 if x > 10 ** 11 else x
         return dt.datetime.fromtimestamp(x, BRT).strftime('%Y-%m-%d %H:%M:%S')
     return str(v).replace('T', ' ')[:19]
+
+
+def normalizar_po(r):
+    linhas = []
+    for i in r.get('detailsVOList') or []:
+        qty = _num(_primeiro(i, ('qty', 'procureQty', 'num', 'quantity'), 0))
+        rec = _num(_primeiro(i, ('receivedQty', 'receiveQty', 'goodQty'), 0))
+        linhas.append(dict(sku=str(_primeiro(i, ('sku', 'warehouseSku', 'skuCode', 'productSku'), '')),
+                           qty=qty, received=rec, restante=max(0, qty - rec)))
+    return dict(po=str(_primeiro(r, ('commonNo', 'orderNo', 'procureNo', 'code', 'no'), '?')),
+                id=str(_primeiro(r, ('idStr', 'id'), '')),
+                status=str(r.get('status') or ''),
+                supplier=str(_primeiro(r, ('supplierName', 'supplier'), '')),
+                warehouse=str(_primeiro(r, ('warehouseName',), '')),
+                linhas=linhas)
+
+
+def normalizar_inout(r, tipo):
+    itens = _primeiro(r, ('detailsVOList', 'items', 'skuList', 'detailList'))
+    norm = None
+    if isinstance(itens, list):
+        norm = [dict(sku=str(_primeiro(i, ('sku', 'warehouseSku', 'skuCode', 'productSku'), '')),
+                     qty=_num(_primeiro(i, ('qty', 'num', 'quantity', 'goodQty', 'inNum'), 0))) for i in itens]
+    return dict(no=str(_primeiro(r, ('commonNo', 'inoutNo', 'orderNo', 'code', 'no'), '?')),
+                tipo=tipo,
+                datetime=_quando(_primeiro(r, ('datetime', 'inTime', 'outTime', 'createTime', 'operateTime', 'gmtCreate'))),
+                status=str(_primeiro(r, ('status', 'statusName', 'stateName', 'state'), '')),
+                po_ref=str(_primeiro(r, ('orderNumber', 'procureNo', 'relatedNo', 'sourceNo'), '') or ''),
+                items=norm)
 
 
 def normalizar_out(r):

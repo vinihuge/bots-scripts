@@ -3,7 +3,7 @@
 # Datas no formato AAAA-MM-DD. Dias = dias corridos, salvo indicação.
 
 [meta]
-versao = "2026-12-09.1"
+versao = "2026-12-11.1"
 empresa = "Versal Borracha e Polímeros"
 # Os dados de uma run (snapshots, coleta combinada, data da coleta) ficam no manifest da pasta de entrada, não aqui.
 
@@ -21,10 +21,10 @@ estoque_campo = "available"        # disponível = em mãos − alocado
 venda_janela_dias = 30             # venda/dia = salesNDays / N
 min_dias = 20                      # pulmão (nunca furar)
 max_dias = 30
-ideal_dias = 20
-ideal_dias_por_cor = { preto = 25, azul = 25 }
+ideal_dias = 25                    # intervalo aceitável 20–30; centro 25. Sem exceção por cor.
+ideal_dias_por_cor = {}
 buffer_fila_dias = 7               # fila = (ideal + buffer) × venda/dia + envios − disp. líquido
-critico_cob_dias = 15              # crítico = cob < 15 d e venda ≥ 5/d → lote cheio
+critico_cob_dias = 20              # crítico = cob < 20 d e venda ≥ 5/d → lote cheio
 critico_venda_min_dia = 5
 
 [producao]
@@ -53,11 +53,11 @@ capacidade_dia = {}
 
 [fba]
 contas = ["Versal", "Hamburgo"]
-min_dias = 60
-ideal_dias = 90
-max_dias = 100
-critico_dias = 45                  # Regra 2: crítico < 45 d ...
-alvo_critico_dias = 60             # ... repõe até 60 d na coleta
+min_dias = 35
+ideal_dias = 40
+max_dias = 45
+critico_dias = 35                  # abaixo de 35 d = crítico
+alvo_critico_dias = 45             # crítico na coleta: enche até 45 d
 faixas_legado = ["crítico (<45)", "45–60"]
 kits_bloqueados = [2]              # Regra 6: NUNCA KIT-2 em nenhuma loja Amazon FBA (bloqueio duro)
 zerado_candidato_grupos = ["1"]    # zerado com histórico e sem sucessor entra como candidato
@@ -71,23 +71,23 @@ fator_vendedor = 1.5               # Regra 1: base = max(1,5 × vendas vendedor;
 incluir_full_zerado = true         # anúncio com Full zerado entra (grupo "repor")
 corte_steps_30d = 6                # < 6 steps em 30 d = sem venda relevante
 kit_grande_min = 4                 # kits ≥ 4 fora desta onda
-min_dias = 30
-ideal_dias = 45
+min_dias = 35
+ideal_dias = 40
 max_dias = 45
-critico_dias = 30
-alvo_critico_dias = 30
-teto_por_anuncio = 0               # 0 = sem teto (v8)
+critico_dias = 35
+alvo_critico_dias = 45
+teto_por_anuncio = 0               # 0 = sem teto por anúncio; o teto é a faixa 45 d + pulmão da fábrica
 teto_excecao_cob_dias = 15
 excesso_qtds = [12, 6]
 
 [ml_full]
 lojas = { HAMBURGOSTORE = "Hamburgo", VERSALBORRACHAEPOLIMEROS = "Versal" }
 ordem_contas = ["Hamburgo", "Versal"]
-min_dias = 30
-ideal_dias = 45
+min_dias = 35
+ideal_dias = 40
 max_dias = 45
-critico_dias = 30
-alvo_critico_dias = 30
+critico_dias = 35
+alvo_critico_dias = 45
 excesso_qtds = [12, 6]
 
 [envio]
@@ -117,6 +117,16 @@ campo = "CUSTO_PRODUTO"
 # legado: faixa "total com fixo" do custo-step (Precificador dez/2026), usada se fonte = "custo_step"
 # e como reserva quando a planilha não tem o produto (marcado no rodapé)
 custo_step = { "60x28 texturizado" = [19.43, 21.18], "60x28 liso" = [20.09, 21.84], "40x30 texturizado" = [15.59, 17.34], "40x30 liso" = [16.04, 17.79], "30x30 texturizado" = [13.40, 15.15], "30x30 liso" = [13.73, 15.48] }
+
+[materia_prima]
+min_dias = 20                      # alvo em casa (Odoo WH/Estoque). Explosão pela BOM da OP.
+# PO de fornecedor no Odoo, nunca o PO de fábrica do Upseller.
+
+[hoje]
+# Iteração simples: produzir hoje + programar envio Full hoje (não o calendário semanal).
+lote_multiplo = 10
+caixa_steps = 6
+capacidade_fallback = 650
 
 [tapete]
 sku_prefixo = "TAPETE-BOX-BANHEIRO-"
