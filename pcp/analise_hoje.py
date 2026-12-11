@@ -115,6 +115,17 @@ def ler_odoo(cfg):
     mp_prods = kw('product.product', 'search_read',
                   [['categ_id', '=', 7]],
                   fields=['id', 'default_code', 'name', 'uom_id', 'is_storable', 'product_tmpl_id'])
+    # Buscar fornecedores dos MPs
+    mp_tmpl_ids = [p['product_tmpl_id'][0] for p in mp_prods if p.get('product_tmpl_id')]
+    sup_info = kw('product.supplierinfo', 'search_read',
+                  [['product_tmpl_id', 'in', mp_tmpl_ids]],
+                  fields=['product_tmpl_id', 'partner_id', 'price', 'min_qty']) if mp_tmpl_ids else []
+    # Mapa tmpl_id → fornecedor principal (primeiro cadastrado)
+    fornec_by_tmpl = {}
+    for s in sup_info:
+        tmpl = (s.get('product_tmpl_id') or [None])[0]
+        if tmpl and tmpl not in fornec_by_tmpl:
+            fornec_by_tmpl[tmpl] = (s.get('partner_id') or [None, ''])[1]
     quants = kw('stock.quant', 'search_read',
                 [['location_id', '=', 5], ['product_id', 'in', [p['id'] for p in mp_prods] or [0]]],
                 fields=['product_id', 'quantity', 'reserved_quantity'])
@@ -125,10 +136,12 @@ def ler_odoo(cfg):
     mps = []
     mp_by_id = {}
     for p in mp_prods:
+        tmpl = (p.get('product_tmpl_id') or [None])[0]
         rec = dict(id=p['id'], sku=p.get('default_code') or '', nome=p['name'][:80],
                    storable=bool(p.get('is_storable')),
                    estoque=round(qmap.get(p['id'], 0.0), 3),
-                   uom=(p.get('uom_id') or [None, ''])[1])
+                   uom=(p.get('uom_id') or [None, ''])[1],
+                   fornecedor_sugerido=fornec_by_tmpl.get(tmpl, ''))
         mps.append(rec)
         mp_by_id[p['id']] = rec
     po_mp = collections.Counter()
@@ -220,7 +233,7 @@ def fulls(cfg, cob_fba, shp_rows, ml_lojas, vendas, fab):
     envios = []
     slack = {k: dict(v) for k, v in fab.items()}
 
-    def tira(k, q, canal, sku, cob, motivo):
+    def tira(k, q, canal, sku, cob, motivo, asin=None, anuncio_id=None):
         if not k or k not in slack or q <= 0:
             return 0
         q = min(q, int(slack[k]['slack_min']))
@@ -230,8 +243,13 @@ def fulls(cfg, cob_fba, shp_rows, ml_lojas, vendas, fab):
         if q <= 0:
             return 0
         slack[k]['slack_min'] -= q
-        envios.append(dict(canal=canal, sku=sku, variante=f'{k[0]} {k[1]} {k[2]}',
-                           qtd_steps=q, cob=round(cob, 1), motivo=motivo))
+        entry = dict(canal=canal, sku=sku, variante=f'{k[0]} {k[1]} {k[2]}',
+                     qtd_steps=q, cob=round(cob, 1), motivo=motivo)
+        if asin:
+            entry['asin'] = asin
+        if anuncio_id:
+            entry['anuncio_id'] = anuncio_id
+        envios.append(entry)
         return q
 
     # FBA
@@ -248,7 +266,8 @@ def fulls(cfg, cob_fba, shp_rows, ml_lojas, vendas, fab):
             continue
         need = ceil_caixa(max(0.0, cfg['fba']['ideal_dias'] * d - (disp + tr)), caixa)
         k = chave_sku(r.get('upseller_sku') or r.get('sku_fba'), cfg)
-        tira(k, need, f"FBA {r.get('conta')}", r.get('sku_fba'), cob, f'FBA cob {cob:.0f}d < 35')
+        tira(k, need, f"FBA {r.get('conta')}", r.get('sku_fba'), cob,
+             f'FBA cob {cob:.0f}d < 35', asin=r.get('asin'), anuncio_id=r.get('fnsku'))
 
     # Shopee Full
     v_sf = collections.Counter()
@@ -292,7 +311,8 @@ def fulls(cfg, cob_fba, shp_rows, ml_lojas, vendas, fab):
                 continue
             need = ceil_caixa(max(0.0, cfg['ml_full']['ideal_dias'] * d - stock), caixa)
             k = chave_sku(sku, cfg)
-            tira(k, need, f'ML Full {nick}', sku, cob, f'ML cob {cob:.0f}d < 35')
+            tira(k, need, f'ML Full {nick}', sku, cob, f'ML cob {cob:.0f}d < 35',
+                 anuncio_id=i.get('id') or i.get('item_id') or i.get('listing_id'))
 
     return envios, slack
 
@@ -366,6 +386,7 @@ def mp_necessidade(odoo_d, produzir, variantes, cfg):
                           storable=mp.get('storable'), necessidade=round(need, 3),
                           estoque=round(est, 3), po_aberto=round(po, 3),
                           furo=round(furo, 3),
+                          fornecedor_sugerido=mp.get('fornecedor_sugerido', ''),
                           nota='' if mp.get('storable', True) else 'is_storable=false — quant pode ser 0'))
     furos.sort(key=lambda x: (-x['furo'], x['sku']))
     return dict(ok=True, alvo_dias=alvo_d, furos=furos, falta_bom=falta_bom,
@@ -540,11 +561,14 @@ def main():
         else:
             log('  (nada abaixo de 35d com slack de fábrica)')
     for e in envios:
-        log(f"  {e['canal']} {e['sku']}  {e['qtd_steps']} steps  cob={e['cob']}d")
+        asin_txt = f" ASIN={e['asin']}" if e.get('asin') else ''
+        anuncio_txt = f" anuncio={e['anuncio_id']}" if e.get('anuncio_id') else ''
+        log(f"  {e['canal']} {e['sku']}  {e['qtd_steps']} steps  cob={e['cob']}d{asin_txt}{anuncio_txt}")
     log('--- MP furo 20d ---')
     for x in (mps.get('furos') or []):
         if x.get('furo', 0) > 0:
-            log(f"  {x['sku']} furo={x['furo']} {x.get('uom','')} (need={x['necessidade']} est={x['estoque']} po={x['po_aberto']})")
+            fornec = f" ({x['fornecedor_sugerido']})" if x.get('fornecedor_sugerido') else ''
+            log(f"  {x['sku']} furo={x['furo']} {x.get('uom','')} (need={x['necessidade']} est={x['estoque']} po={x['po_aberto']}){fornec}")
     for x in (mps.get('falta_bom') or [])[:30]:
         log(f"  falta BOM {x['sku']} qtd_pa={x['qtd_pa']}")
     if len(mps.get('falta_bom') or []) > 30:
