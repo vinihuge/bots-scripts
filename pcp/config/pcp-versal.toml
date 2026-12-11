@@ -157,6 +157,19 @@ page_size = 100
 max_paginas = 200
 pausa_s = 0.3
 timeout_s = 30
+procure_list_path = "/api/procure/list"
+
+[online.upseller.procure]
+# Fornecedor fábrica Versal (nunca Sandro 2733). POST validados no Mini; add-procure pode ainda responder Data_error.
+supplier_versal_id = "2734"
+warehouse_id = "14820592219175764"       # My Warehouse (default PO)
+warehouse_principal_id = "14820592299366829"
+add_path = "/api/procure/add-procure"
+cancel_path = "/api/procure/cancel-procure"
+stop_path = "/api/procure/stop-procure"
+detail_path = "/api/procure/get-procure-detail"
+# Body add-procure: supplierId + warehouseId + detailsVOList[{skuId, procureQty}]
+# add_field_map = { supplier = "supplierId", warehouse = "warehouseId", details = "detailsVOList", sku_id = "skuId", qty = "procureQty" }
 
 [online.wtw]
 # WeTrackWise query/run por marketplace (token Cognito). Bases NÃO VERIFICADAS daqui (rede do box); override por env
