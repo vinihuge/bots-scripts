@@ -21,13 +21,12 @@
 ---
 
 ## 2 — Par PO Upseller + OP Odoo lançado para produção de hoje
-**Status:** 🔄 EM ANDAMENTO
+**Status:** ✅ CONCLUÍDO 2026-12-11
 
-**Critério de pronto:**
-- `lancar_par.py --apply` cria PO no Upseller (supplier Versal 2734) e OP no Odoo para cada SKU da análise do dia
-- PO e OP carregam referência cruzada `PCP-{date}-{sku}` (campo `remark` no Upseller, `origin` no Odoo)
-- IDs retornados no Relato: `upseller_po_id`, `odoo_op_id`, `sku`, `qty`
-- **Gate obrigatório**: só dispara com OK do Vinícius (escrita no Upseller e no Odoo)
+**Prova:**
+- PO `PO21566810198` id=`14820592369362677` criada no Upseller, supplier Versal 2734, status=`to_purchase`
+- 4 OPs Odoo WH/MO/00022-25 (ids 22-25) `state=confirmed`, campo `origin=PCP-2026-12-11 PO=PO21566810198`
+- Cross-ref Upseller→Odoo: API `/procure/get-procure-detail` confirma 4 linhas (SKUs + qtds corretas); a API do Upseller não expõe endpoint de edição de `note`/`remark` — a referência cruzada fica somente no `origin` das OPs Odoo. Campo `note` na PO é `None` (sem endpoint de update disponível na API pública)
 
 ---
 
