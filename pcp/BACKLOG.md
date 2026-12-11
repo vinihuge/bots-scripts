@@ -6,7 +6,7 @@
 ---
 
 ## 1 — Dashboard `#/estoque` com dados reais
-**Status:** 🔄 EM ANDAMENTO
+**Status:** ✅ CONCLUÍDO 2026-12-11
 
 **Critério de pronto:**
 - Aba Upseller/Fábrica: SKUs STEP com `quantidade > 0`, batendo com `/api/warehouse-sku/list` ao vivo (tolerância ±5%)
@@ -21,7 +21,7 @@
 ---
 
 ## 2 — Par PO Upseller + OP Odoo lançado para produção de hoje
-**Status:** ⏳ AGUARDANDO item 1
+**Status:** 🔄 EM ANDAMENTO
 
 **Critério de pronto:**
 - `lancar_par.py --apply` cria PO no Upseller (supplier Versal 2734) e OP no Odoo para cada SKU da análise do dia
