@@ -6,7 +6,7 @@
 ---
 
 ## 1 — Dashboard `#/estoque` com dados reais
-**Status:** ✅ CONCLUÍDO 2026-12-11 (print conferido ao vivo com login ativo 18:37)
+**Status:** ✅ CONCLUÍDO 2026-12-11 (prints ao vivo 19:09–19:10, commit `508be27`)
 
 **Prova visual (screenshots 2026-12-11T18:37):**
 - Upseller/Fábrica: 128 SKUs STEP, top STEP-30X30X10-TEXTURIZADO-AZUL 157un ✅
