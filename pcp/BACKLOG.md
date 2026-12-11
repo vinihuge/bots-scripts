@@ -32,7 +32,7 @@
 ---
 
 ## 3 — Produção do dia lendo PO/OP abertas
-**Status:** ⏳ AGUARDANDO item 2
+**Status:** ✅ CONCLUÍDO 2026-12-11
 
 **Critério de pronto:**
 - `analise_hoje.py` desconta POs `in_transit`/`partial_received` e OPs Odoo `confirmed`/`progress` antes de propor nova produção
@@ -42,7 +42,7 @@
 ---
 
 ## 4 — Envios Full (35–45 d) com ASIN/anúncio
-**Status:** ⏳ AGUARDANDO item 3
+**Status:** 🔄 EM ANDAMENTO
 
 **Critério de pronto:**
 - Para cada marketplace/conta: calcula delta até 40 d de cobertura
