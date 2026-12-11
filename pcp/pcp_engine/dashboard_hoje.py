@@ -98,6 +98,32 @@ def montar_tabelas(analise):
     pos = doc.get('po_upseller') or []
     ops = doc.get('op_odoo') or []
 
+    mp = analise.get('mp') or {}
+    if isinstance(mp, list):
+        mp = dict(furos=mp, falta_bom=[])
+    furos = [x for x in (mp.get('furos') or []) if float(x.get('furo') or 0) > 0]
+    falta = mp.get('falta_bom') or []
+    wtw = analise.get('wtw') or {}
+    nota_full = 'Amazon FBA / Shopee Full / ML Full quando WTW entrou na análise.'
+    if wtw and not wtw.get('ok'):
+        nota_full = f"WTW falhou: {wtw.get('erro')} HTTP {wtw.get('http')} — {wtw.get('detalhe')}"
+    rows_mp = []
+    for x in furos:
+        rows_mp.append(
+            [
+                (x.get('sku', ''), 'sku'),
+                (x.get('nome', ''), 'w'),
+                (str(x.get('necessidade', '')), 'num'),
+                (str(x.get('estoque', '')), 'num'),
+                (str(x.get('po_aberto', '')), 'num'),
+                (str(x.get('furo', '')), 'num'),
+                (x.get('uom', ''), ''),
+            ]
+        )
+    rows_bom = [
+        [(x.get('sku', ''), 'sku'), (str(x.get('qtd_pa', '')), 'num'), (x.get('motivo', ''), 'w')]
+        for x in falta
+    ]
     tabs = [
         _tab(
             'Produzir hoje · {} SKU · {} / {} steps'.format(
@@ -114,8 +140,20 @@ def montar_tabelas(analise):
             f'Enviar Full hoje · {len(envios)} linhas',
             ['Canal', 'SKU', 'Variante', 'Steps', 'Cob. (d)', 'Motivo'],
             _rows_envios(envios),
-            nota='Amazon FBA / Shopee Full / ML Full quando WTW entrou na análise.',
+            nota=nota_full,
             big=True,
+        ),
+        _tab(
+            f'MP furo 20d · {len(furos)}',
+            ['default_code', 'Nome', 'Need', 'Estoque', 'PO aberto', 'Furo', 'UoM'],
+            rows_mp,
+            nota='BOM × (OP + produzir hoje + 20d venda). Sem confirmar purchase.order.',
+        ),
+        _tab(
+            f'PA sem BOM · {len(falta)}',
+            ['SKU', 'Qtd PA', 'Motivo'],
+            rows_bom,
+            nota='Não inventa componente. Cadastro BOM no Odoo.',
         ),
         _tab(
             'PO Upseller abertos · Versal',

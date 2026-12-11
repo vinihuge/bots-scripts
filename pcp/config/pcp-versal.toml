@@ -168,8 +168,9 @@ add_path = "/api/procure/add-procure"
 cancel_path = "/api/procure/cancel-procure"
 stop_path = "/api/procure/stop-procure"
 detail_path = "/api/procure/get-procure-detail"
-# Body add-procure: supplierId + warehouseId + detailsVOList[{skuId, procureQty}]
-# add_field_map = { supplier = "supplierId", warehouse = "warehouseId", details = "detailsVOList", sku_id = "skuId", qty = "procureQty" }
+# Body add-procure CONFIRMADO (probe 11/12/2026): supplierId + warehouseId + details[{skuId, qty}]
+# ATENÇÃO: chave 'details' (não 'detailsVOList'); campo qty 'qty' (não 'procureQty') → code=0 success
+# add_field_map = { supplier = "supplierId", warehouse = "warehouseId", details = "details", sku_id = "skuId", qty = "qty" }
 
 [online.wtw]
 # WeTrackWise query/run por marketplace (token Cognito). Bases NÃO VERIFICADAS daqui (rede do box); override por env

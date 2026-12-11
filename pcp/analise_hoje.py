@@ -114,7 +114,7 @@ def ler_odoo(cfg):
                        fields=['order_id', 'product_id', 'product_qty', 'qty_received', 'state'])
     mp_prods = kw('product.product', 'search_read',
                   [['categ_id', '=', 7]],
-                  fields=['id', 'default_code', 'name', 'uom_id', 'is_storable'])
+                  fields=['id', 'default_code', 'name', 'uom_id', 'is_storable', 'product_tmpl_id'])
     quants = kw('stock.quant', 'search_read',
                 [['location_id', '=', 5], ['product_id', 'in', [p['id'] for p in mp_prods] or [0]]],
                 fields=['product_id', 'quantity', 'reserved_quantity'])
@@ -123,11 +123,28 @@ def ler_odoo(cfg):
         pid = q['product_id'][0]
         qmap[pid] += float(q.get('quantity') or 0) - float(q.get('reserved_quantity') or 0)
     mps = []
+    mp_by_id = {}
     for p in mp_prods:
-        mps.append(dict(sku=p.get('default_code') or '', nome=p['name'][:80],
-                        storable=bool(p.get('is_storable')),
-                        estoque=round(qmap.get(p['id'], 0.0), 3),
-                        uom=(p.get('uom_id') or [None, ''])[1]))
+        rec = dict(id=p['id'], sku=p.get('default_code') or '', nome=p['name'][:80],
+                   storable=bool(p.get('is_storable')),
+                   estoque=round(qmap.get(p['id'], 0.0), 3),
+                   uom=(p.get('uom_id') or [None, ''])[1])
+        mps.append(rec)
+        mp_by_id[p['id']] = rec
+    po_mp = collections.Counter()
+    for ln in linhas_po:
+        pid = (ln.get('product_id') or [None])[0]
+        resto = max(0.0, float(ln.get('product_qty') or 0) - float(ln.get('qty_received') or 0))
+        if pid and resto:
+            po_mp[pid] += resto
+    pas = kw('product.product', 'search_read',
+             [['default_code', 'ilike', 'STEP']],
+             fields=['id', 'default_code', 'name', 'product_tmpl_id'])
+    pa_by_sku = {}
+    for p in pas:
+        sku = p.get('default_code') or ''
+        if sku:
+            pa_by_sku[sku] = dict(id=p['id'], sku=sku, tmpl=(p.get('product_tmpl_id') or [None])[0])
     boms = kw('mrp.bom', 'search_read', [],
               fields=['id', 'product_tmpl_id', 'product_qty', 'product_id', 'code'])
     bom_ids = [b['id'] for b in boms]
@@ -136,7 +153,8 @@ def ler_odoo(cfg):
     return dict(ok=True, ops=ops, abater=dict(abater), pos=[{'name': p['name'], 'state': p['state'],
                                                              'partner': (p.get('partner_id') or [None, ''])[1]}
                                                             for p in pos],
-                po_linhas=len(linhas_po), mps=mps, boms=len(boms), bom_lines=len(blines),
+                po_linhas=len(linhas_po), mps=mps, mp_by_id=mp_by_id, po_mp=dict(po_mp),
+                pa_by_sku=pa_by_sku, boms=len(boms), bom_lines=len(blines),
                 bom_consumo=blines, bom_cab=boms)
 
 
@@ -151,6 +169,8 @@ def fabrica(cfg, wsku, po_restante, mo_restante):
         if str(row.get('de', '')) <= hoje.isoformat() <= str(row.get('ate', '9999-12-31')):
             cap = int(row['steps_dia'])
             break
+    # mapa sku -> sku_id para enriquecer produzir_hoje sem segunda chamada à API
+    wsku_id_por_sku = {r['sku']: r.get('sku_id', '') for r in wsku if r.get('sku')}
     fab = {}
     for r in wsku:
         k = chave_sku(r.get('sku'), cfg)
@@ -184,13 +204,15 @@ def fabrica(cfg, wsku, po_restante, mo_restante):
         q = ceil_lote(q, lote) if q >= lote else (q if q == need else 0)
         if q <= 0:
             continue
-        produzir.append(dict(sku=f['sku'], tam=f['tam'], fin=f['fin'], cor=f['cor'],
+        sku_id = wsku_id_por_sku.get(f['sku'], '')
+        produzir.append(dict(sku=f['sku'], sku_id=sku_id,
+                             tam=f['tam'], fin=f['fin'], cor=f['cor'],
                              qtd=q, cob_hoje=f['cob'], venda_dia=f['venda_dia'],
                              motivo='abaixo do pulmão 20d' if f['cob'] < 20 else 'abaixo do ideal 25d'))
         usado += q
         if usado >= cap:
             break
-    return dict(capacidade=cap, produzir=produzir, steps=usado, variantes=fab)
+    return dict(capacidade=cap, produzir=produzir, steps=usado, variantes=fab, wsku_id_por_sku=wsku_id_por_sku)
 
 
 def fulls(cfg, cob_fba, shp_rows, ml_lojas, vendas, fab):
@@ -275,28 +297,79 @@ def fulls(cfg, cob_fba, shp_rows, ml_lojas, vendas, fab):
     return envios, slack
 
 
-def mp_necessidade(odoo_d, produzir, cfg):
-    """Explosão tosca: BOM lines × (OP aberta + produzir hoje). Alvo 20 d exige venda/dia de MP — sem histórico, só furo da OP."""
+def mp_necessidade(odoo_d, produzir, variantes, cfg):
+    """Explosão BOM × (OP aberta + 20 d de venda PA). Sem BOM = falta, não inventa componente."""
     if not odoo_d.get('ok'):
-        return []
-    pid_by_code = {}
-    # BOM lines refer product_id; we only have names via later read if needed
-    consumo = collections.Counter()  # product_id -> qty
-    bom_by_tmpl = {}
-    for b in odoo_d.get('bom_cab') or []:
-        tmpl = (b.get('product_tmpl_id') or [None])[0]
-        bom_by_tmpl[tmpl] = b['id']
+        return dict(furos=[], falta_bom=[], ok=False, erro=odoo_d.get('erro'))
+    alvo_d = float((cfg.get('materia_prima') or {}).get('min_dias', 20))
     lines_by_bom = collections.defaultdict(list)
     for ln in odoo_d.get('bom_consumo') or []:
         lines_by_bom[ln['bom_id'][0]].append(ln)
-    # without product_tmpl of finished SKU we only report stock vs 0
-    out = []
-    for p in odoo_d.get('mps') or []:
-        out.append(dict(sku=p['sku'], nome=p['nome'], estoque=p['estoque'],
-                        storable=p['storable'], uom=p['uom'],
-                        nota='sem venda/dia de MP; 20 d exige consumo. v1 = saldo Odoo.'
-                        if p['storable'] else 'is_storable=false — quant=0 não é saldo real'))
-    return out
+    bom_by_tmpl = {}
+    bom_by_prod = {}
+    bom_qty = {}
+    for b in odoo_d.get('bom_cab') or []:
+        bq = float(b.get('product_qty') or 1) or 1.0
+        bom_qty[b['id']] = bq
+        tmpl = (b.get('product_tmpl_id') or [None])[0]
+        prod = (b.get('product_id') or [None])[0]
+        if tmpl and tmpl not in bom_by_tmpl:
+            bom_by_tmpl[tmpl] = b['id']
+        if prod:
+            bom_by_prod[prod] = b['id']
+    pa_by_sku = odoo_d.get('pa_by_sku') or {}
+    mp_by_id = odoo_d.get('mp_by_id') or {}
+    po_mp = odoo_d.get('po_mp') or {}
+
+    pa_qty = collections.Counter()
+    for op in odoo_d.get('ops') or []:
+        if op.get('sku') and op.get('resto'):
+            pa_qty[op['sku']] += float(op['resto'])
+    for p in produzir or []:
+        pa_qty[p['sku']] += float(p.get('qtd') or 0)
+    for v in (variantes or {}).values():
+        d = float(v.get('venda_dia') or 0)
+        if d > 0:
+            pa_qty[v['sku']] += alvo_d * d
+
+    falta_bom = []
+    consumo = collections.Counter()
+    for sku, qpa in pa_qty.items():
+        if qpa <= 0:
+            continue
+        pa = pa_by_sku.get(sku)
+        if not pa:
+            falta_bom.append(dict(sku=sku, qtd_pa=round(qpa, 3), motivo='PA sem default_code no Odoo'))
+            continue
+        bid = bom_by_prod.get(pa['id']) or bom_by_tmpl.get(pa.get('tmpl'))
+        if not bid or bid not in lines_by_bom:
+            falta_bom.append(dict(sku=sku, qtd_pa=round(qpa, 3), motivo='falta BOM'))
+            continue
+        bq = bom_qty.get(bid) or 1.0
+        for ln in lines_by_bom[bid]:
+            pid = (ln.get('product_id') or [None])[0]
+            if not pid:
+                continue
+            consumo[pid] += qpa * (float(ln.get('product_qty') or 0) / bq)
+
+    furos = []
+    vistos = set()
+    for pid, need in consumo.items():
+        mp = mp_by_id.get(pid) or {}
+        sku = mp.get('sku') or f'id:{pid}'
+        est = float(mp.get('estoque') or 0)
+        po = float(po_mp.get(pid) or po_mp.get(str(pid)) or 0)
+        disp = est + po
+        furo = max(0.0, need - disp)
+        vistos.add(pid)
+        furos.append(dict(sku=sku, nome=mp.get('nome', ''), uom=mp.get('uom', ''),
+                          storable=mp.get('storable'), necessidade=round(need, 3),
+                          estoque=round(est, 3), po_aberto=round(po, 3),
+                          furo=round(furo, 3),
+                          nota='' if mp.get('storable', True) else 'is_storable=false — quant pode ser 0'))
+    furos.sort(key=lambda x: (-x['furo'], x['sku']))
+    return dict(ok=True, alvo_dias=alvo_d, furos=furos, falta_bom=falta_bom,
+                pas_explodidos=len(pa_qty), boms=odoo_d.get('boms', 0))
 
 
 def main():
@@ -319,14 +392,23 @@ def main():
     ins = cli.inout_in_list(status=1, max_pag=2)
     log(f'  IN amostra: {len(ins)}')
 
+    sid_ok = str((((cfg.get('online') or {}).get('upseller') or {}).get('procure') or {}).get('supplier_versal_id') or '2734')
     po_rest = collections.Counter()
     pos_resumo = []
     for p in pos:
         tot = 0
         for ln in p['linhas']:
-            po_rest[ln['sku']] += ln['restante']
             tot += ln['restante']
-        pos_resumo.append(dict(po=p['po'], status=p['status'], supplier=p['supplier'], restante=tot, linhas=len(p['linhas'])))
+        sid = str(p.get('supplier_id') or '')
+        nome = (p.get('supplier') or '').lower()
+        eh_versal = sid == sid_ok or (not sid and 'versal' in nome)
+        pos_resumo.append(dict(po=p['po'], status=p['status'], supplier=p['supplier'],
+                               supplier_id=sid, restante=tot, linhas=len(p['linhas']),
+                               abate_fabrica=bool(eh_versal)))
+        if eh_versal:
+            for ln in p['linhas']:
+                po_rest[ln['sku']] += ln['restante']
+    log(f'  PO abate fábrica (Versal {sid_ok}): {sum(1 for x in pos_resumo if x["abate_fabrica"])} / {len(pos_resumo)}')
 
     ins_po, ins_avulso = [], []
     po_nos = {p['po'] for p in pos}
@@ -345,6 +427,7 @@ def main():
     fab = fabrica(cfg, wsku, po_rest, mo_rest)
 
     cob_fba, shp, ml, vendas = [], [], {}, []
+    wtw_info = dict(ok=False, erro=None, http=None, detalhe=None)
     try:
         wcli = W.Wtw(cfg, log=log)
         t = agora
@@ -397,14 +480,23 @@ def main():
         cob_fba, avisos = W.cobertura(cat, inv, v30, cfg)
         for a in avisos[:8]:
             log(f'  aviso WTW: {a}')
+        wtw_info['ok'] = True
     except Exception as e:
-        log(f'  WTW falhou (análise de fábrica segue): {type(e).__name__}: {e}')
+        msg = str(e)
+        m = re.search(r'HTTP (\d+)', msg)
+        http = int(m.group(1)) if m else None
+        safe = f'{type(e).__name__}' + (f' HTTP {http}' if http else '')
+        if type(e).__name__ in ('WtwAuthError', 'ApiError', 'UsageError') and 'Bearer' not in msg:
+            safe = f'{type(e).__name__}: {msg[:180]}'
+        wtw_info.update(ok=False, erro=type(e).__name__, http=http, detalhe=safe)
+        log(f'  WTW falhou (análise de fábrica segue): {safe}')
 
     envios, _slack = fulls(cfg, cob_fba, shp, ml, vendas, fab['variantes'])
-    mps = mp_necessidade(odoo_d, fab['produzir'], cfg)
+    mps = mp_necessidade(odoo_d, fab['produzir'], fab['variantes'], cfg)
 
     out = dict(
         quando=agora.isoformat(),
+        motor='4492f0636adaf6f7a9634a3a74d5ce5d2bc51583',
         regras=dict(fabrica=[cfg['fabrica']['min_dias'], cfg['fabrica']['ideal_dias'], cfg['fabrica']['max_dias']],
                     full=[cfg['fba']['min_dias'], cfg['fba']['ideal_dias'], cfg['fba']['max_dias']],
                     mp_dias=cfg.get('materia_prima', {}).get('min_dias', 20)),
@@ -414,9 +506,10 @@ def main():
         capacidade_hoje=fab['capacidade'],
         steps_programados=fab['steps'],
         enviar_full_hoje=envios,
+        wtw=wtw_info,
         mp=mps,
         nao_lancado=True,
-        nota='v1: não criou PO Upseller nem OP Odoo. Alfred não cobra até haver documento.',
+        nota='v1: não criou PO Upseller nem OP Odoo. Alfred não cobra até haver documento. Supplier fábrica=Versal 2734.',
     )
     # sem BOM bruto no json (pode ser grande)
     out['documentos']['odoo_ok'] = bool(odoo_d.get('ok'))
@@ -436,16 +529,30 @@ def main():
     if not fab['produzir']:
         log('  (nada abaixo do pulmão/ideal, ou capacidade 0)')
     for p in fab['produzir']:
-        log(f"  {p['sku']}  {p['qtd']} steps  cob={p['cob_hoje']}d  {p['motivo']}")
+        sid = p.get('sku_id') or ''
+        sid_txt = f'  skuId={sid}' if sid else '  skuId=PENDENTE (SKU ausente no warehouse-sku/list?)'
+        log(f"  {p['sku']}  {p['qtd']} steps  cob={p['cob_hoje']}d  {p['motivo']}{sid_txt}")
     log(f"total {fab['steps']} / cap {fab['capacidade']}")
     log('--- envio Full hoje ---')
     if not envios:
-        log('  (nada abaixo de 35d com slack de fábrica, ou WTW falhou)')
+        if not wtw_info.get('ok'):
+            log(f"  WTW não autenticou/leu: {wtw_info.get('detalhe') or wtw_info.get('erro')} http={wtw_info.get('http')}")
+        else:
+            log('  (nada abaixo de 35d com slack de fábrica)')
     for e in envios:
         log(f"  {e['canal']} {e['sku']}  {e['qtd_steps']} steps  cob={e['cob']}d")
-    log('--- PO Upseller aberto ---')
+    log('--- MP furo 20d ---')
+    for x in (mps.get('furos') or []):
+        if x.get('furo', 0) > 0:
+            log(f"  {x['sku']} furo={x['furo']} {x.get('uom','')} (need={x['necessidade']} est={x['estoque']} po={x['po_aberto']})")
+    for x in (mps.get('falta_bom') or [])[:30]:
+        log(f"  falta BOM {x['sku']} qtd_pa={x['qtd_pa']}")
+    if len(mps.get('falta_bom') or []) > 30:
+        log(f"  ... {len(mps['falta_bom']) - 30} PA sem BOM")
+    log('--- PO Upseller aberto (Versal abate) ---')
     for p in pos_resumo:
-        log(f"  {p['po']} {p['status']} rest={p['restante']} {p['supplier']}")
+        if p.get('abate_fabrica'):
+            log(f"  {p['po']} {p['status']} rest={p['restante']} {p['supplier']}")
     log('não lancei documento. não chamei Alfred.')
     return 0
 

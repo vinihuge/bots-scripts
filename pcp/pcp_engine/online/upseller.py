@@ -282,11 +282,18 @@ class Upseller:
 
 
 def build_add_procure_body(supplier_id, warehouse_id, linhas, *, extra=None, field_map=None):
-    """Monta JSON para POST /api/procure/add-procure (shape documentado no PR se API retornar Data_error)."""
+    """Monta JSON para POST /api/procure/add-procure.
+
+    Shape correto confirmado em 11/12/2026 via probe (po_add_probe.py):
+      - lista de itens: chave 'details' (NÃO 'detailsVOList')
+      - campo quantidade: 'qty' (NÃO 'procureQty')
+      - skuId pode ser string ou inteiro
+    Qualquer outra combinação retorna Data_error; details+qty retorna code=0 success.
+    """
     fm = field_map or {}
     sk = fm.get('sku_id', 'skuId')
-    qk = fm.get('qty', 'procureQty')
-    dk = fm.get('details', 'detailsVOList')
+    qk = fm.get('qty', 'qty')            # correto: 'qty', não 'procureQty'
+    dk = fm.get('details', 'details')    # correto: 'details', não 'detailsVOList'
     details = [{sk: str(ln['sku_id']), qk: int(ln['qty'])} for ln in linhas]
     body = {
         fm.get('supplier', 'supplierId'): str(supplier_id),
