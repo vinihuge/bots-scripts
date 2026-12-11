@@ -6,7 +6,13 @@
 ---
 
 ## 1 — Dashboard `#/estoque` com dados reais
-**Status:** ✅ CONCLUÍDO 2026-12-11
+**Status:** ✅ CONCLUÍDO 2026-12-11 (print conferido ao vivo com login ativo 18:37)
+
+**Prova visual (screenshots 2026-12-11T18:37):**
+- Upseller/Fábrica: 128 SKUs STEP, top STEP-30X30X10-TEXTURIZADO-AZUL 157un ✅
+- Amazon Full → subtabs **Versal** (BLOCO-YOGA 23un) / **Hamburgo** (BLOCO-YOGA-BEGE 17un) ✅
+- Mercado Livre Full → subtabs **Versal** (vazio) / **Hamburgo** (15 SKUs) ✅
+- Shopee Full Versal: 455 SKUs · coletado 18:37:38 ✅
 
 **Critério de pronto:**
 - Aba Upseller/Fábrica: SKUs STEP com `quantidade > 0`, batendo com `/api/warehouse-sku/list` ao vivo (tolerância ±5%)
