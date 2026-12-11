@@ -1,0 +1,7 @@
+# bots-scripts
+
+Cópia dos scripts de cada profile Hermes no Mini.
+
+Cada pasta é o nome do bot. Fonte viva: `~/.hermes/profiles/<bot>/scripts/`.
+
+Sem `.env`, sem sqlite, sem token.

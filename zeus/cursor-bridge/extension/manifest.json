@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Cursor meter (local, read-only prototype)",
+  "version": "0.1.0",
+  "description": "Fetches only the authenticated Cursor usage summary in this Chrome profile and sends a sanitized meter to a local native host.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtdHDdGdeeSfN3obGTSh7A/25sMJ+oHbpcjivhuvNu33DPeMd2sNPLfMOnDAhnUMRXvE2vuffCA9pIekZpWGCIu0c8U9UEi0Yd3kt0SeUbBc+95hji8lp6YWWScZ7bzeikh7EGfyheJb1dipxEpdXwkCzN/txdeT9FxfiMCBEDxJz7bGY4DVJVO1RT9ii7CKF5O9yiEaWhR7K7eHgD6ezF7EaegbgDbhAIJTqdvoqJdivxdsromkmM2SsuonztnMdUe9rTYqBrnykeolyj6f02oB+FudnHiVauK3TtlC/KGMikLRsQlMSLl2LS9I6F0tqdkIbcpGChUKj8lu3zQpzhQIDAQAB",
+  "permissions": ["nativeMessaging", "alarms", "storage"],
+  "host_permissions": ["https://cursor.com/*"],
+  "background": {"service_worker": "worker.js"},
+  "action": {"default_popup": "popup.html"}
+}

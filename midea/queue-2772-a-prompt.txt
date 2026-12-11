@@ -1,0 +1,29 @@
+Issue: https://github.com/WetrackWise/wetrackwise/issues/2772 (S1). Repo WetrackWise/wetrackwise, branch from main. Open one PR (autoCreatePR). Do not merge. Do not run pulumi, aws, or any deploy. Deploy of pi-* and signal-watch happens later via GitHub Actions on merge, not by you.
+
+Decision already commented on the issue. Implement option A verbatim. Do not reinterpret.
+
+A (verbatim): timeout/504/QueryTimeout de 1 conta NÃO sobe AlertSignal. Só conta se 3+ contas distintas na janela de 5 min. 4xx de plataforma (164/452 etc.) e 5xx multi-conta continuam. Cobre #2769; mata ruído #2735. Não é B (AND no alarme), não é subir limiar, não é só 4xx, não silenciar teste-*.
+
+Context: the 13/10 10:31 BRT ALARM was a synthetic set-alarm-state reason teste-2772; ML AlertSignal metric was 0. Delivery is already OK. Do not touch that test, do not filter or silence alarm reasons matching teste-*. Real noise: QueryTimeout is logged as errorClass=platform (status 504), and 3 failures from one account trip query-errors-* via the rate path.
+
+Where the bug is:
+- src/backend/monitoring/lambda/alert_signals.py summarize_query counts every errorClass=platform toward rate_breach (failures >= 3 and rate > 5%) OR accounts_breach (3+ distinct accounts). AlertSignal is that gauge. Alarms wetrackwise-query-errors-<platform>-prod read AlertSignal. Do not change the alarm to AND. Do not change QUERY_FAILURE_RATE_PERCENT (5), QUERY_MIN_FAILURES (3), or QUERY_MIN_ACCOUNTS (3).
+- Marketplace lambdas log query_request. status >= 500 is errorClass=platform, including QueryTimeout -> 504. Copies: infra/pulumi/pi-mercadolibre, pi-shopee, pi-temu, pi-amazon (and pi-tiktokshop, not in the 4 query alarms). Prefer NOT reclassifying timeouts away from errorClass=platform in the logs. The signal must still see them for the 3+ account case. Only change a pi log if a platform emits 504/QueryTimeout without status 504 or errorName QueryTimeout or an errorMessage the signal can recognize. No pulumi up.
+
+Required signal behavior:
+- Timeout-class = status 504 OR errorName QueryTimeout OR errorMessage indicating query timeout / Query timed out. Only those. Do not treat every 5xx as timeout.
+- Timeout-class from fewer than 3 distinct accounts in the 5 min window does not raise AlertSignal, even if those failures are >5% and >=3 (this is #2735: account 444894c8).
+- Timeout-class counts toward AlertSignal only when 3+ distinct accounts have a timeout-class platform failure in the same 5 min window.
+- Platform 4xx (errorClass=platform, e.g. 164/452/400) keep the current paths, including single-account rate_breach. #2769 mass 400 must still raise AlertSignal. Do not make the policy "4xx only".
+- Non-timeout 5xx keep current behavior, including multi-account. Do not suppress them as a side effect.
+- Do not silence teste-*.
+
+Tests in src/backend/monitoring/tests/test_alert_signals.py. Keep existing tests green, especially test_error_rate_above_five_percent_fires_with_a_single_account (that fixture is 400/164, not a timeout — it must still fire) and test_the_2769_case_three_accounts_refused_by_readonly_profile_fires. Add:
+- 3+ QueryTimeout/504 from one account, rate >5% => AlertSignal 0
+- QueryTimeout/504 from 3 distinct accounts in the window => AlertSignal 1
+- 2 timeout accounts do not fire
+- a non-timeout 5xx rate breach from one account still fires
+
+PR body: link #2772, quote decision A, say what changed, how to validate later (do not run the AWS check yourself): alarm must not fire on 3 timeouts from the same account; #2769-style mass platform 400 must still fire. No secrets, no webhook URLs, no SSM values.
+
+Comment the PR URL on issue #2772 when the PR exists. Stop. Do not merge, do not request a human review from Vinícius, do not post to Slack.

@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Monitor barato da varredura do Zeus: lista linhas ativas de tarefas.md e loga cada varredura.
+Sem tarefas ativas a saída é estável (o LLM não roda). Com tarefas, inclui o slot de 90 min para rodar sempre."""
+import datetime, pathlib, re
+REG = pathlib.Path.home() / "second-brain" / "tarefas.md"
+LOG = pathlib.Path.home() / ".hermes" / "logs" / "zeus-varredura.log"
+now = datetime.datetime.now()
+rows = []
+if REG.exists():
+    # corta só no cabeçalho real "## Arquivo" (linha inteira); a menção em "Como usar" não conta
+    sec = re.split(r"(?m)^##\s+Arquivo\s*$", REG.read_text())[0]
+    for l in sec.splitlines():
+        if l.startswith("| T-") and not re.search(r"\|\s*(concluida|cancelada)\s*\|\s*$", l):
+            rows.append(l.strip())
+LOG.parent.mkdir(parents=True, exist_ok=True)
+with LOG.open("a") as f:
+    f.write(f"{now:%Y-%m-%d %H:%M} BRT monitor: {len(rows)} ativa(s){' -> LLM' if rows else ' -> sem LLM'}\n")
+if not rows:
+    print("SEM TAREFAS ATIVAS")
+else:
+    print(f"AGORA {now:%Y-%m-%d %H:%M} BRT")
+    print("\n".join(rows))

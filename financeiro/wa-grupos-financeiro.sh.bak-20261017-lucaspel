@@ -1,0 +1,4 @@
+#!/bin/bash
+# Monitor barato: imprime o último Z_PK de mensagem dos grupos de contas e saídas. Mudou => acorda o agente.
+DB="$HOME/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite"
+/usr/bin/sqlite3 -readonly "$DB" "select s.ZCONTACTJID, max(m.Z_PK) from ZWAMESSAGE m join ZWACHATSESSION s on m.ZCHATSESSION=s.Z_PK where s.ZCONTACTJID in ('120363409594938470@g.us','120363425288431531@g.us') group by 1 order by 1" 2>&1

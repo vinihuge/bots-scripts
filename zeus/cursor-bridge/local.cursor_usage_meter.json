@@ -1,0 +1,7 @@
+{
+  "name": "local.cursor_usage_meter",
+  "description": "Read-only Cursor meter collector for the Zeus profile",
+  "path": "/Users/viniciushugenthobler/.hermes/profiles/zeus/scripts/cursor-bridge/bridge.py",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://jdahjkaefcnbokomojlachaamccfkimj/"]
+}

@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Cursor meter pairing</title>
+<style>body{font:14px system-ui;width:300px;padding:12px}label,input,select,button{display:block;margin:8px 0;width:100%}small{display:block}</style>
+<h3>Pair this Chrome profile</h3>
+<p>Confirm the active Chrome profile and Cursor account yourself. A public profile label alone does not prove account identity.</p>
+<label>Chrome profile<select id="label"><option value="">Select…</option><option>Profile 2</option><option>Profile 3</option><option>Profile 4</option></select></label>
+<label>One-time local pairing code<input id="code" type="password" autocomplete="off"></label>
+<label><input id="confirm" type="checkbox" style="display:inline;width:auto">I checked this profile’s Cursor account and label</label>
+<button id="pair">Pair and fetch</button><button id="refresh">Fetch now</button><button id="unpair">Forget local pairing</button>
+<small id="status" role="status">Pairing persists across browser restarts. Use Fetch now to check status.</small>
+<script src="popup.js"></script></html>

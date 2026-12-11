@@ -1,0 +1,3 @@
+name: zeus-llm-limits
+version: 0.1.0
+description: Direct Zeus Slack quota slash handler; staged, not installed.
