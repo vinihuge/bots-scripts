@@ -236,12 +236,12 @@ def fabrica(cfg, wsku, po_restante, mo_restante):
     return dict(capacidade=cap, produzir=produzir, steps=usado, variantes=fab, wsku_id_por_sku=wsku_id_por_sku)
 
 
-def fulls(cfg, cob_fba, shp_rows, ml_lojas, vendas, fab):
+def fulls(cfg, cob_fba, shp_rows, ml_lojas, vendas, fab, shp_v_mid=None):
     caixa = int(cfg.get('hoje', {}).get('caixa_steps', cfg['produto']['caixa_steps']))
     envios = []
     slack = {k: dict(v) for k, v in fab.items()}
 
-    def tira(k, q, canal, sku, cob, motivo, asin=None, anuncio_id=None):
+    def tira(k, q, canal, sku, cob, motivo, asin=None, anuncio_id=None, venda_dia=None):
         if not k or k not in slack or q <= 0:
             return 0
         q = min(q, int(slack[k]['slack_min']))
@@ -257,6 +257,8 @@ def fulls(cfg, cob_fba, shp_rows, ml_lojas, vendas, fab):
             entry['asin'] = asin
         if anuncio_id:
             entry['anuncio_id'] = anuncio_id
+        if venda_dia is not None:
+            entry['venda_dia'] = venda_dia
         envios.append(entry)
         return q
 
@@ -275,30 +277,53 @@ def fulls(cfg, cob_fba, shp_rows, ml_lojas, vendas, fab):
         need = ceil_caixa(max(0.0, cfg['fba']['ideal_dias'] * d - (disp + tr)), caixa)
         k = chave_sku(r.get('upseller_sku') or r.get('sku_fba'), cfg)
         tira(k, need, f"FBA {r.get('conta')}", r.get('sku_fba'), cob,
-             f'FBA cob {cob:.0f}d < 35', asin=r.get('asin'), anuncio_id=r.get('fnsku'))
+             f'FBA cob {cob:.0f}d < 35', asin=r.get('asin'), anuncio_id=r.get('fnsku'),
+             venda_dia=round(d, 3))
 
     # Shopee Full
-    v_sf = collections.Counter()
-    for v in vendas:
-        if v.get('canal') == 'Shopee Full' and v.get('incluido'):
-            v_sf[(v.get('sku') or '') + '|' + (v.get('variacao') or '')] += int(v.get('steps') or 0)
-    for r in shp_rows:
-        sku = r.get('model_sku') or r.get('item_sku') or ''
-        if 'STEP' not in sku.upper():
-            continue
-        kit, _ = C.kit_of(sku, r.get('model_name'), '')
-        stock = int(r.get('shopee_stock') or 0) * kit
-        vend = v_sf.get(sku + '|' + (r.get('model_name') or ''), 0)
-        # fallback: soma por sku
-        if not vend:
-            vend = sum(n for k, n in v_sf.items() if k.startswith(sku + '|') or k.startswith(sku))
-        d = vend / 30.0
-        cob = stock / d if d else 999.0
-        if d <= 0 or cob >= cfg['shopee_full']['min_dias']:
-            continue
-        need = ceil_caixa(max(0.0, cfg['shopee_full']['ideal_dias'] * d - stock), caixa)
-        k = chave_sku(sku, cfg)
-        tira(k, need, 'Shopee Full', sku, cob, f'Shopee cob {cob:.0f}d < 35')
+    # --- FIX: join por model_id em vez de item_sku|model_name ---
+    # As vendas Shopee usam item_sku = SKU do anúncio (ex: 'STEP-LISO-60X28') mas o estoque tem
+    # model_sku = SKU de produção (ex: 'STEP-60X28X10-LISO-PRETO-KIT-1'). A única chave comum é model_id.
+    # shp_v_mid: {model_id: packs} pré-calculado pelo loop de coleta acima.
+    # Fallback: se shp_v_mid não foi passado (compatibilidade), usa a lógica antiga por sku|variacao.
+    if shp_v_mid:
+        for r in shp_rows:
+            sku = r.get('model_sku') or r.get('item_sku') or ''
+            if 'STEP' not in sku.upper():
+                continue
+            kit, _ = C.kit_of(sku, r.get('model_name'), '')
+            stock = int(r.get('shopee_stock') or 0) * kit
+            mid = int(r.get('model_id') or 0)
+            vend_packs = shp_v_mid.get(mid, 0)
+            vend = vend_packs * kit
+            d = vend / 30.0
+            cob = stock / d if d else 999.0
+            if d <= 0 or cob >= cfg['shopee_full']['min_dias']:
+                continue
+            need = ceil_caixa(max(0.0, cfg['shopee_full']['ideal_dias'] * d - stock), caixa)
+            k = chave_sku(sku, cfg)
+            tira(k, need, 'Shopee Full', sku, cob, f'Shopee cob {cob:.0f}d < 35', venda_dia=round(d, 3))
+    else:
+        v_sf = collections.Counter()
+        for v in vendas:
+            if v.get('canal') == 'Shopee Full' and v.get('incluido'):
+                v_sf[(v.get('sku') or '') + '|' + (v.get('variacao') or '')] += int(v.get('steps') or 0)
+        for r in shp_rows:
+            sku = r.get('model_sku') or r.get('item_sku') or ''
+            if 'STEP' not in sku.upper():
+                continue
+            kit, _ = C.kit_of(sku, r.get('model_name'), '')
+            stock = int(r.get('shopee_stock') or 0) * kit
+            vend = v_sf.get(sku + '|' + (r.get('model_name') or ''), 0)
+            if not vend:
+                vend = sum(n for k, n in v_sf.items() if k.startswith(sku + '|') or k.startswith(sku))
+            d = vend / 30.0
+            cob = stock / d if d else 999.0
+            if d <= 0 or cob >= cfg['shopee_full']['min_dias']:
+                continue
+            need = ceil_caixa(max(0.0, cfg['shopee_full']['ideal_dias'] * d - stock), caixa)
+            k = chave_sku(sku, cfg)
+            tira(k, need, 'Shopee Full', sku, cob, f'Shopee cob {cob:.0f}d < 35')
 
     # ML Full
     for nick, loja in (ml_lojas or {}).items():
@@ -455,7 +480,7 @@ def main():
     mo_rest = collections.Counter(odoo_d.get('abater') or {})
     fab = fabrica(cfg, wsku, po_rest, mo_rest)
 
-    cob_fba, shp, ml, vendas = [], [], {}, []
+    cob_fba, shp, ml, vendas, shp_v_mid = [], [], {}, [], {}
     wtw_info = dict(ok=False, erro=None, http=None, detalhe=None)
     try:
         wcli = W.Wtw(cfg, log=log)
@@ -492,9 +517,19 @@ def main():
                         for r in e if r['item_status'] in ok and 'STEP' in ((r['item_sku'] or '') + (r['model_sku'] or '')).upper()]
                 rows = [dict(order_sn=r['order_sn'], dia=W.dia_brt(r['create_time']), order_status=r['order_status'],
                              shipping_carrier=r['shipping_carrier'], item_sku=r['item_sku'], item_name=r['item_name'],
-                             model_name=r['model_name'], packs=r['quantity_purchased']) for r in vs]
+                             model_name=r['model_name'], model_id=int(r['model_id'] or 0), packs=r['quantity_purchased']) for r in vs]
+                # --- FIX: constrói v_sf_mid keyed by model_id (packs brutos; kit aplicado em fulls()) ---
+                # O item_sku da venda (ex: 'STEP-LISO-60X28') difere do model_sku do estoque
+                # (ex: 'STEP-60X28X10-LISO-PRETO-KIT-1'). A única chave comum é model_id.
+                _sfin = W.SHOPEE_IN
+                for rv in vs:
+                    if (rv.get('shipping_carrier') == 'Full'
+                            and rv.get('order_status') in _sfin
+                            and ini_v.isoformat() <= W.dia_brt(rv['create_time']) <= fim_v.isoformat()):
+                        mid = int(rv['model_id'] or 0)
+                        shp_v_mid[mid] = shp_v_mid.get(mid, 0) + int(rv['quantity_purchased'] or 0)
                 vendas += W.vendas_shopee(conta, rows, ini_v.isoformat(), fim_v.isoformat())
-                log(f'  WTW shopee/{conta}: {len(shp)} var')
+                log(f'  WTW shopee/{conta}: {len(shp)} var, {len(shp_v_mid)} model_ids Full com venda')
             elif mk == 'mercadolibre':
                 e = wcli.run(mk, 'estoque_full', conn)
                 vs = wcli.run(mk, 'vendas', conn, desde_utc=q_desde, ate_utc=q_ate)
@@ -520,7 +555,7 @@ def main():
         wtw_info.update(ok=False, erro=type(e).__name__, http=http, detalhe=safe)
         log(f'  WTW falhou (análise de fábrica segue): {safe}')
 
-    envios, _slack = fulls(cfg, cob_fba, shp, ml, vendas, fab['variantes'])
+    envios, _slack = fulls(cfg, cob_fba, shp, ml, vendas, fab['variantes'], shp_v_mid)
     mps = mp_necessidade(odoo_d, fab['produzir'], fab['variantes'], cfg)
 
     out = dict(
