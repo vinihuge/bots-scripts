@@ -31,35 +31,67 @@
 ---
 
 ## 3 — Produção do dia lendo PO/OP abertas
-**Status:** ✅ CONCLUÍDO 2026-12-11
+**Status:** ✅ CONCLUÍDO 2026-12-11 (re-validado após fix commit `9312bc9`)
 
-**Critério de pronto:**
-- `analise_hoje.py` desconta POs `in_transit`/`partial_received` e OPs Odoo `confirmed`/`progress` antes de propor nova produção
-- Respeitando cap diário 650 un e faixa 20–30 d de cobertura
-- Saída: JSON com `produzir_hoje[]`, `ja_em_andamento[]`, `nao_necessario[]`
+**Bug corrigido:** O desconto de OPs Odoo usava string raw do `default_code` como chave, mas o motor WTW usa a tupla `(tam, fin, cor)` via `chave_sku()`. O sufixo `-KIT-1` não existia na chave WTW → lookup retornava 0 sempre. Corrigido: `mo_restante` agora é normalizado via `chave_sku()` antes do desconto.
+
+**Prova (run 17:35):**
+- STEP-30X30-TEXTURIZADO-PRETO (OP 22, 110un) → AUSENTE ✅
+- STEP-60X28-TEXTURIZADO-PRETO-KIT-1 (OP 23, 280un) → AUSENTE ✅
+- STEP-40X30-LISO-PRETO-KIT-1 (OP 24, 220un) → AUSENTE ✅
+- STEP-60X28-TEXTURIZADO-PINK-KIT-1 (OP 25, 40un) → aparece com 120un ✅ CORRETO — necessidade bruta ~160un, OP desconta 40, restam 120 reais (cob=16.8d < 20d mín)
+- Total proposto: 7 SKUs × 650/650
 
 ---
 
 ## 4 — Envios Full (35–45 d) com ASIN/anúncio
-**Status:** ✅ CONCLUÍDO 2026-12-11
+**Status:** ✅ CONCLUÍDO 2026-12-11 (re-validado após fix commit `10373e1`)
 
-**Critério de pronto:**
-- Para cada marketplace/conta: calcula delta até 40 d de cobertura
-- Coluna ASIN populada a partir de `catalogo.anuncios` (marketplace_id do Upseller)
-- Kit-2 (sufixo `-KIT-2`) excluído de FBA (Amazon)
-- Saída: lista `enviar_hoje[]` com `sku`, `asin`, `conta`, `marketplace`, `qty`
-- **Gate obrigatório para executar OUT/STA** (apenas cálculo é autônomo)
+**Bug corrigido:** Shopee Full usava `model_sku|model_name` como chave de join entre vendas e estoque — mas as vendas retornam `item_sku` (SKU do anúncio Shopee) e o estoque retorna `model_sku` (SKU de produção). Os dois nunca casavam → venda_dia=0 para todos. Corrigido: join por `model_id` numérico, que é consistente nos dois endpoints.
+
+**FBA esclarecido:** Não era bug de mapeamento. O join `(conta, seller_sku)` contra `anuncios_fba.csv['sku_fba']` estava correto — 100% hit rate. FBA mostra 0 envios porque cobertura atual ≥ 53d (acima do mín 35d). Token WTW expirado em runs anteriores causava falso zero.
+
+**Prova (run 17:35):**
+- Shopee Full: 12 envios (antes: 0) — fix do model_id funcionou ✅
+- FBA Versal/Hamburgo: 0 envios — cobertura ≥ 53d, correto ✅
+- ML Full Hamburgo: 2 envios (cob=0d) ✅
+
+Shopee Full envios:
+- STEP-60X28-LISO-PRETO-AZUL-KIT-2 · 18 steps
+- STEP-60X28-LISO-LILAS-KIT-2 · 6 steps
+- STEP-40X30-LISO-ROSA-KIT-1 · 12 steps
+- STEP-40X30-LISO-PRETO-KIT-1 · 90 steps
+- STEP-60X28-LISO-AZUL-KIT-2 · 78 steps
+- STEP-60X28-LISO-LILAS-KIT-1 · 36 steps
+- STEP-40X30-LISO-LILÁS-KIT-1 · 72 steps
+- STEP-60X28-LISO-ROSA-KIT-2 · 12 steps
+- STEP-40X30-LISO-CINZA-KIT-1 · 30 steps
+- STEP-60X28-LISO-AZUL-KIT-1 · 12 steps (cob=27.7d)
+- STEP-60X28-TEXTURIZADO-PRETO-KIT-1 · 36 steps
+- STEP-60X28-TEXTURIZADO-VERMELHO-KIT-1 · 18 steps
 
 ---
 
 ## 5 — Necessidade de compra de matéria-prima (20 d em casa)
-**Status:** ✅ CONCLUÍDO 2026-12-11
+**Status:** ✅ CONCLUÍDO 2026-12-11 (confirmado — estoque real é zero)
 
-**Critério de pronto:**
-- Explode BOM das OPs abertas + previsão 20 d de consumo
-- Desconta estoque on-hand Odoo + POs de fornecedor abertos
-- Saída: `mp_necessidade[]` com `codigo`, `nome`, `gap`, `fornecedor_sugerido`
-- Abre `purchase.order` draft no Odoo para o gap — **requer OK do Vinícius antes de confirmar**
+**Item 5 não tinha bug de código.** A leitura via `stock.quant` no Odoo (location_id=5, WH/Estoque) está correta. Os 4 MPs EVA têm `qty_available=0.0` confirmado — `stock.quant` não tem nenhuma linha para eles em nenhuma localização. TATAME retorna corretamente 13.2un (qty=42.0, reserved=28.8).
+
+**Odoo ao vivo (XML-RPC):**
+| MP | id | qty_available | virtual_available | estoque_net |
+|---|---|---|---|---|
+| MP-EVA-PALITO-2Q | 75 | 0.0 | -208.5 | 0.0 |
+| MP-EVA1039-7MM-PRETO | 74 | 0.0 | -204.0 | 0.0 |
+| MP-EVA-CAPA-2Q | 85 | 0.0 | -99.4 | 0.0 |
+| MP-TATAME1038-200X100-15MM | 90 | 42.0 | 13.2 | **13.2** |
+| MP-EVA1039-10MM-PRETO | 84 | 0.0 | 0.0 | 0.0 |
+
+**Prova (run 17:35):**
+- MP-EVA-PALITO-2Q: need=1675.9 kg | est=0.0 | po=0.0 | furo=1675.9 | TACOSOLA ✅
+- MP-EVA1039-7MM-PRETO: need=1642.1 m² | est=0.0 | po=0.0 | furo=1642.1 | TACOSOLA ✅
+- MP-EVA-CAPA-2Q: need=800.1 kg | est=0.0 | po=0.0 | furo=800.1 | TACOSOLA ✅
+- MP-TATAME: need=269.2un | est=13.2 | po=0.0 | furo=256.0 | TACOSOLA ✅
+- MP-EVA1039-10MM-PRETO: need=12.2 m² | est=0.0 | po=0.0 | furo=12.2 | TACOSOLA ✅
 
 ---
 
