@@ -6,6 +6,7 @@ import unittest
 from pcp_engine import cobertura_full as CF
 from pcp_engine import envio_full as EF
 from pcp_engine.config import load_toml
+from pcp_engine.pdf_cobertura_full import cabecalho_relatorio, gerar_pdf, tabelas_por_loja
 import os
 import sys
 
@@ -75,6 +76,60 @@ class CoberturaFull(unittest.TestCase):
     def test_chave_sku_exclui_defeito(self):
         self.assertIsNone(EF.chave_sku('STEP-DEFEITO-30X30', CFG))
         self.assertIsNotNone(EF.chave_sku('STEP-30X30X10-LISO-PRETO-KIT-1', CFG))
+
+    def test_filtro_só_linhas_com_excesso(self):
+        com = CF.montar_linha('FBS Versal', 'A', '', 100, 0, 0, 1.0)
+        sem_exc = CF.montar_linha('FBS Versal', 'B', '', 40, 0, 0, 1.0)
+        zerada = CF.montar_linha('FBS Versal', 'C', '', 0, 0, 0, 0)
+        por = {'FBS Versal': [com, sem_exc, zerada]}
+        out, omit = CF.lojas_relatorio_excesso(por)
+        self.assertEqual(len(out['FBS Versal']), 1)
+        self.assertEqual(out['FBS Versal'][0]['sku'], 'A')
+        self.assertEqual(omit, 2)
+
+    def test_loja_sem_excesso_omitida_no_relatorio(self):
+        com = CF.montar_linha('FBA Versal', 'A', '', 100, 0, 0, 1.0)
+        sem = CF.montar_linha('FBS Omni', 'B', '', 10, 0, 0, 1.0)
+        out, omit = CF.lojas_relatorio_excesso({'FBA Versal': [com], 'FBS Omni': [sem]})
+        self.assertIn('FBA Versal', out)
+        self.assertNotIn('FBS Omni', out)
+        self.assertEqual(omit, 1)
+
+    def test_pdf_sem_tab_capa_vazia(self):
+        dados = dict(
+            quando='2026-12-15T12:00:00-03:00',
+            regras=dict(limiar_dias=60, alvo_drenar_dias=45, venda='vendas 30d', lojas=['FBS Versal']),
+            lojas={'FBS Versal': [CF.montar_linha('FBS Versal', 'X', '', 100, 0, 0, 1.0)]},
+        )
+        tabs = tabelas_por_loja(dados)
+        self.assertEqual(len(tabs), 1)
+        self.assertEqual(tabs[0]['titulo'], 'FBS Versal')
+        self.assertTrue(tabs[0]['rows'])
+
+    def test_pdf_primeiro_titulo_sem_prefixo_pb(self):
+        import tempfile
+
+        dados = dict(
+            quando='2026-12-15T12:00:00-03:00',
+            regras=dict(
+                limiar_dias=60,
+                alvo_drenar_dias=45,
+                venda='vendas 30d',
+                lojas=['FBS Versal', 'FBS Omni'],
+            ),
+            lojas={
+                'FBS Versal': [CF.montar_linha('FBS Versal', 'X', '', 100, 0, 0, 1.0)],
+                'FBS Omni': [CF.montar_linha('FBS Omni', 'Y', '', 90, 0, 0, 1.0)],
+            },
+        )
+        with tempfile.TemporaryDirectory() as td:
+            gerar_pdf(CFG, dados, td, enabled=False)
+            html = open(os.path.join(td, 'pcp-cobertura-full.html'), encoding='utf-8').read()
+        self.assertNotIn('pb FBS', html)
+        self.assertIn('>FBS Versal</h2>', html)
+        self.assertRegex(html, r"<h2 class='pb'>FBS Omni</h2>")
+        tit, _ = cabecalho_relatorio(dados)
+        self.assertEqual(tit, 'PCP — cobertura Full')
 
 
 if __name__ == '__main__':

@@ -272,6 +272,9 @@ def main():
 
     por_loja, avisos_m = montar_analise(cfg, feeds, registros_rds)
     avisos.extend(avisos_m)
+    lojas_rel, n_omitidas = CF.lojas_relatorio_excesso(por_loja)
+    n_excesso = sum(len(v) for v in lojas_rel.values())
+    n_atencao = sum(1 for ls in lojas_rel.values() for r in ls if r['atencao'])
 
     out = dict(
         quando=agora.isoformat(),
@@ -282,16 +285,20 @@ def main():
             lojas=[x[0] for x in CF.LOJAS],
         ),
         avisos=avisos,
-        lojas={k: v for k, v in por_loja.items()},
+        lojas=lojas_rel,
         resumo=dict(
-            linhas_total=sum(len(v) for v in por_loja.values()),
-            atencao=sum(1 for ls in por_loja.values() for r in ls if r['atencao']),
+            n_linhas_excesso=n_excesso,
+            n_atencao=n_atencao,
+            n_omitidas_sem_excesso=n_omitidas,
         ),
     )
     json_path = os.path.join(dest, 'analise.json')
     with open(json_path, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
-    log(f'  analise.json: {out["resumo"]["linhas_total"]} linhas, {out["resumo"]["atencao"]} em atenção')
+    log(
+        f'  analise.json: {n_excesso} linhas com excesso, {n_atencao} em atenção, '
+        f'{n_omitidas} omitidas sem excesso'
+    )
 
     pdf_path = gerar_pdf(cfg, out, dest, log=log, enabled=not args.sem_pdf)
     if pdf_path:
