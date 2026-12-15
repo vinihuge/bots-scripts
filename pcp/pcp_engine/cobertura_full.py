@@ -81,6 +81,22 @@ def ordenar_linhas(rows):
     )
 
 
+def linha_tem_excesso(r):
+    return float(r.get('excesso') or 0) > 0
+
+
+def lojas_relatorio_excesso(por_loja):
+    """Por loja, só linhas com excesso_steps > 0; omite lojas vazias."""
+    out = {}
+    omitidas = 0
+    for nome, linhas in (por_loja or {}).items():
+        exc = [r for r in linhas if linha_tem_excesso(r)]
+        omitidas += len(linhas) - len(exc)
+        if exc:
+            out[nome] = ordenar_linhas(exc)
+    return out, omitidas
+
+
 def reserva_por_loja_sku(registros_rds, loja_rotulo):
     """Soma quantidades RDS com status ocupando o canal, por SKU."""
     out = {}

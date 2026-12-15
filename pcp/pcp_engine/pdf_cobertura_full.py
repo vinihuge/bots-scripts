@@ -50,55 +50,48 @@ def _row_pdf(r):
     return cells
 
 
-def tabelas_por_loja(dados):
+def cabecalho_relatorio(dados):
     reg = dados.get('regras') or {}
     sub = (
         f"limiar {reg.get('limiar_dias', 60)}d · alvo drenar {reg.get('alvo_drenar_dias', 45)}d · "
         f"{reg.get('venda', 'venda=canal 30d')}"
     )
     dia = (dados.get('quando') or '')[:10]
-    tabs = [
-        tab_dict(
-            'PCP — cobertura Full',
-            [],
-            [],
-            f'{dia} · {sub}',
-            big=False,
-        )
-    ]
+    return 'PCP — cobertura Full', f'{dia} · {sub}'
+
+
+def tabelas_por_loja(dados):
+    reg = dados.get('regras') or {}
     lojas_ordem = reg.get('lojas') or list((dados.get('lojas') or {}).keys())
     por = dados.get('lojas') or {}
-    for i, nome in enumerate(lojas_ordem):
+    tabs = []
+    for nome in lojas_ordem:
         linhas = por.get(nome) or []
-        if linhas:
-            rows = [_row_pdf(r) for r in linhas]
-        else:
-            rows = [[('—', '')] + [('—', '')] * (len(COLS) - 1)]
-        titulo = ('pb ' if i >= 0 else '') + nome
-        nota = f'{len(linhas)} SKUs STEP · destacado cob tot > {reg.get("limiar_dias", 60)}d'
-        tabs.append(tab_dict(titulo, COLS, rows, nota, big=True))
+        if not linhas:
+            continue
+        rows = [_row_pdf(r) for r in linhas]
+        nota = f'{len(linhas)} SKUs com excesso · destacado cob tot > {reg.get("limiar_dias", 60)}d'
+        tabs.append(tab_dict(nome, COLS, rows, nota, big=True))
     return tabs
 
 
 def gerar_pdf(cfg, dados, dest_dir, log=print, enabled=True):
     base = os.path.join(dest_dir, 'pcp-cobertura-full')
     tabs = tabelas_por_loja(dados)
-    # Remove capa vazia duplicada — primeira tab vira cabeçalho no HTML custom
-    hdr = tabs[0]
-    body_tabs = tabs[1:]
+    titulo, nota = cabecalho_relatorio(dados)
     rnd = PdfRenderer(cfg, enabled=enabled)
     html_parts = [
         "<!DOCTYPE html><html><head><meta charset='utf-8'><style>",
         CSS,
         "td.hi{background:#fde6b8}",
         "</style></head><body>",
-        f"<h2>{html.escape(hdr['titulo'])}</h2>",
-        f"<p class='n'>{html.escape(hdr['nota'])}</p>",
+        f"<h2>{html.escape(titulo)}</h2>",
+        f"<p class='n'>{html.escape(nota)}</p>",
     ]
     from .render import tab_html
 
-    for i, t in enumerate(body_tabs):
-        html_parts.append(tab_html(t, i + 1, 7.0))
+    for i, t in enumerate(tabs):
+        html_parts.append(tab_html(t, i, 7.0))
     html_parts.append('</body></html>')
     open(base + '.html', 'w', encoding='utf-8').write(''.join(html_parts))
     if not enabled:
