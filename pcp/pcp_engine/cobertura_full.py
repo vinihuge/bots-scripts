@@ -1,7 +1,17 @@
 """Cobertura Full >60d — funções puras (sem I/O)."""
 from __future__ import annotations
 
+import inspect
+
 from . import envio_full as EF
+
+
+def _cob_dias(estoque, venda_dia, tr=0):
+    """Aceita cob_dias(est, vd) e cob_dias(disp, tr, vd)."""
+    n = len(inspect.signature(EF.cob_dias).parameters)
+    if n >= 3:
+        return EF.cob_dias(estoque, tr, venda_dia)
+    return EF.cob_dias(estoque, venda_dia)
 
 # Ordem fixa das 7 lojas Full mapeadas no WTW.
 LOJAS = (
@@ -54,8 +64,8 @@ def montar_linha(loja, sku, anuncio, disp, a_caminho, reserva, venda_dia):
     res = float(reserva or 0)
     tot = disp + ac + res
     vd = float(venda_dia or 0)
-    cob_disp = EF.cob_dias(disp, vd)
-    cob_tot = EF.cob_dias(tot, vd)
+    cob_disp = _cob_dias(disp, vd)
+    cob_tot = _cob_dias(tot, vd)
     exc = excesso_steps(tot, vd)
     return dict(
         loja=loja,
@@ -116,7 +126,7 @@ def reserva_por_loja_sku(registros_rds, loja_rotulo):
 def cobertura_canal(linhas):
     tot = sum(float(r.get('tot') or 0) for r in linhas)
     vd = sum(float(r.get('venda_dia') or 0) for r in linhas)
-    return EF.cob_dias(tot, vd)
+    return _cob_dias(tot, vd)
 
 
 def avisos_envio_excesso(loja_rotulo, linhas):
